@@ -14,9 +14,10 @@ recompilation: the games' code is translated to C++ and compiled for the Switch.
 
 ## Known issues
 
-- **Speed depends on clock speed.** The games run smoothly at docked clock speeds, not at stock speeds. They raise the
-  clocks while they run (CPU 1785 MHz, GPU 768 MHz handheld and 921 docked, memory 1600 MHz) and put them back when they
-  close. Expect more heat and battery use. `cpu_boost = false` in `Config.toml` turns this off.
+- **Not smooth at stock clocks.** The games run at whatever clocks your console has and never change them, so expect
+  slowdowns in matches at stock. Any clock tool works as usual, and what you set there stays. That is your own choice and at
+  your own risk: how much is safe differs per console, and the first model (v1) and the Switch Lite stand less.
+- **The first version raised the clocks by itself.** If you have it, build the games again and replace the files.
 - **Mii avatars can look corrupted**, mostly the small Mii pictures at the top of the screen. This is flagged and will be
   fixed later, not in this version.
 - Memory use in Resort grows slowly during a long session. Restart the game after a few hours.
@@ -75,7 +76,7 @@ Press a button on a Joy-Con to join as player 1.
 
 ## What changed since the first version
 
-- 60 frames a second in most scenes at docked clocks, up from about 20. How it was done is in
+- 60 frames a second in most scenes with raised clocks, up from about 20. How it was done is in
   [the porting guide](docs/PORTING-A-WII-GAME.md#6-speed).
 - Motion is no longer inverted, and one person can hold two Joy-Cons.
 - Fixed: the blank screen in table tennis, the two-player screen, missing and repeating sound, and several crashes.

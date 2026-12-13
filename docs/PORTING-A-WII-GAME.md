@@ -96,7 +96,8 @@ What made a difference here, biggest first:
 
 Other lessons:
 
-- A clock that was set can be lowered again by something else. Read it back during play.
+- Do not let a port raise the console's clocks. Safe limits differ per console, and players may not know it happens. Log the
+  clocks instead, so that you know what a measurement was made at. The times here were measured with raised clocks.
 - Sound that repeats or is missing can be a scheduling fault. Here the sound loader only ran when a frame was on time.
 - Run an allocator or lock on a PC under many threads before it goes to a console.
 
@@ -158,6 +159,9 @@ and the player installs nothing. [web/README.md](../web/README.md) has the recip
 
 Compare the page's results with your PC build before you publish: the data files must be identical, and so must the machine
 code of a few large files.
+
+Test with a real folder in a normal Chrome or Edge too. There they refuse some file names, `.cfg` among them, which the browser's
+own storage accepts. Such files get `.txt` added by the page, and the game takes it off at its next start.
 
 ## A prompt to start the next port
 

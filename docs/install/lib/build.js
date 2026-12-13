@@ -26,6 +26,9 @@ export function targets(path, game) {
   return [];
 }
 
+// Chrome and Edge let no page create a .cfg file in a folder. The games take the .txt off at their next start.
+export const allowed = (path) => path.replace(/\.cfg$/, ".cfg.txt");
+
 export async function checkDisc(file) {
   const disc = await openDisc(file);
   if (disc.id !== DISC) throw new Stop(`This is disc ${disc.id}. The port needs the American disc with both games on it (${DISC}): other discs hold different builds of the games.`);
@@ -196,7 +199,7 @@ export async function build({ disc, cover, output, size = compilers(), report = 
         const home = `switch/${kits[i].info.nro}/`;
         await output.remove(`${home}data/.kartpad-extraction-complete`);
         for (const [name, data] of [["boot.bin", disc.boot], ["bi2.bin", disc.bi2], ["fst.bin", disc.fst]]) await output.add(`${home}data/sys/${name}`, data.length, data);
-        for (const p of Object.keys(extras.info.files)) if (p.startsWith(`/${home}`)) { const b = extras.get(p); await output.add(p.slice(1), b.length, b); }
+        for (const p of Object.keys(extras.info.files)) if (p.startsWith(`/${home}`)) { const b = extras.get(p); await output.add(allowed(p.slice(1)), b.length, b); }
       }
       for (const [path, f] of plan) await output.add(path, f.size, (async function* () {
         for (let at = 0; at < f.size; at += CHUNK) {

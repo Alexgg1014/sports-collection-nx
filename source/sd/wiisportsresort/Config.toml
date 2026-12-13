@@ -13,8 +13,6 @@ show_fps = true
 texture_replacements = false
 texture_dumps = false
 lock_30fps = false
-# true = CPU 1785 MHz, GPU 768 (921 docked), memory 1600; false = stock clocks
-cpu_boost = true
 
 [audio]
 volume = 1.0

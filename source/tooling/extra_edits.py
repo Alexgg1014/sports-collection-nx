@@ -286,13 +286,6 @@ edit("switch/src/transition_guard.cpp",
      ("static const bool enabled = !kartpad_opt || kartpad_opt(\"wsports_gpu_guard\", 1) != 0;",
       "static const bool enabled = kartpad_opt && kartpad_opt(\"wsports_gpu_guard\", 0) != 0;"))
 
-# The CPU is also raised while the shaders are prepared, unless perf.cfg has `boot_boost 0`.
-edit("switch/src/perf_switch.cpp",
-     ("extern \"C\" void kartpad_set_boot_cpu_boost(int on) {\n",
-      "extern \"C\" int kartpad_opt(const char* key, int fallback);\n"
-      "extern \"C\" void kartpad_set_boot_cpu_boost(int on) {\n"
-      "  if (kartpad_opt(\"boot_boost\", 1) == 0) return;\n"))
-
 # More sound queued ahead (about 75 ms instead of 35), so that a slow frame is not heard.
 edit("build/wiicompiled-fpscr/runtime/src/hle/audio/audio.cpp",
      ("if (queuedSeconds >= 0.090) {", "if (queuedSeconds >= 0.130) {"),
@@ -313,73 +306,68 @@ edit("build/wiicompiled-fpscr/runtime/src/hle/vi.cpp",
       "    settings_overlay::AdvancePresentedFrame();\n"))
 print("sound fed on late frames")
 
-# Clocks: at 1020 MHz a match is held back by the game and graphics threads (26 ms a frame, the GPU not waited
-# for), and at the Wii's resolution by a 307 MHz GPU too. Config.toml `cpu_boost = true` now raises all three to
-# CPU 1785, GPU 768 handheld / 921.6 docked, memory 1600. A faster rate
-# somebody else chose is left alone; what was raised is put back on exit. perf.cfg: `gpu_mhz`,
-# `gpu_mhz_docked`, `emc_mhz` (0 = leave it).
+# Clocks: the games never change them. The toolkit raised the CPU to 1785 MHz from a menu setting, and always while
+# shaders were prepared. Not every console stands that (the first model and the Lite above all), so it is the
+# player's choice, with a tool of their own. The log still says which clocks were set.
+def cut(rel, first, after):
+    path = WS / rel
+    text = path.read_bytes().decode("utf8")
+    crlf = "\r\n" in text
+    text = text.replace("\r\n", "\n")
+    if text.count(first) != 1 or text.count(after) != 1 or text.index(after) < text.index(first):
+        sys.exit(f"{rel}: cannot cut from {first[:60]!r} to {after[:60]!r}")
+    text = text[:text.index(first)] + text[text.index(after):]
+    path.write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf8"))
+
+
+cut("switch/src/perf_switch.cpp", "constexpr u32 kBoostCpuHz = 1785000000u;\n",
+    "// Writes \"name#i=NN% ...\" for every tracked thread since the previous call.\n")
 edit("switch/src/perf_switch.cpp",
-     ("namespace {\n// clkrst sessions shared by the 1 Hz clock report",
-      "extern \"C\" int kartpad_opt(const char* key, int fallback);\n"
-      "namespace {\n// clkrst sessions shared by the 1 Hz clock report"),
-     ("void apply_cpu_boost_locked(Clocks& c) {\n", r"""struct Raised {
-  u32 set = 0, restore = 0;  // the rate asked for, and the one before it
-};
-Raised g_gpuRaised, g_emcRaised;
-u32 known_rate(int mhz) {  // only rates from Nintendo's own table
-  switch (mhz) {
-    case 307: return 307200000u;
-    case 384: return 384000000u;
-    case 460: return 460800000u;
-    case 768: return 768000000u;
-    case 921: return 921600000u;
-    case 1331: return 1331200000u;
-    case 1600: return 1600000000u;
-    default: return 0;
+     ("// clkrst sessions shared by the 1 Hz clock report and the CPU boost (two threads).\n",
+      "// For the clock report. Rates are only read, never set.\n"),
+     ("  static Clocks c;\n  return c;\n}\n", "  static Clocks c;\n  return c;\n}\n}  // namespace\n\n"),
+     (" The CPU boost is re-applied here.\n", "\n"),
+     ("  std::lock_guard clockLock(c.mutex);\n  apply_cpu_boost_locked(c);\n", "  std::lock_guard clockLock(c.mutex);\n"))
+cut("switch/src/perf_switch.h", "// Port-menu CPU boost (Config.toml cpu_boost)", "#ifdef __cplusplus\n}\n#endif\n")
+cut("build/wiicompiled-fpscr/runtime/include/runtime_config.h",
+    "              \"# CPU boost: run the CPU at 1785 MHz", "              \"[audio]\\n\"\n")
+edit("build/wiicompiled-fpscr/runtime/include/runtime_config.h",
+     ("              \"lock_30fps = false\\n\"\n", "              \"lock_30fps = false\\n\\n\"\n"))
+edit("build/wiicompiled-fpscr/runtime/src/settings_overlay.cpp",
+     ("extern \"C\" void kartpad_set_cpu_boost(int on) __attribute__((weak));  // switch/src/perf_switch.cpp\n", ""),
+     ("bool g_cpuBoost = RuntimeConfigFile::CpuBoost(false);\n", ""))
+cut("build/wiicompiled-fpscr/runtime/src/settings_overlay.cpp", "    if (ImGui::Checkbox(\"CPU boost (1785 MHz)\"",
+    "    ImGui::Separator();\n    ImGui::Text(\"Graphics API: %s\"")
+cut("build/wiicompiled-fpscr/runtime/src/settings_overlay.cpp", "    // Config.toml cpu_boost takes effect",
+    "    // Wait for the frame worker's DONE phase: it has replayed")
+edit("build/wiicompiled-fpscr/aurora-main/lib/gfx/pipeline_cache.cpp",
+     ("// the boot preload's stock boost-mode CPU clock (switch/src/perf_switch.cpp)\n"
+      "extern \"C\" void kartpad_set_boot_cpu_boost(int on) __attribute__((weak));\n", ""),
+     ("  if (kartpad_set_boot_cpu_boost) {\n    kartpad_set_boot_cpu_boost(1);\n  }\n", ""),
+     ("  if (kartpad_set_boot_cpu_boost) {\n    kartpad_set_boot_cpu_boost(0);\n  }\n", ""))
+print("clocks are left alone")
+
+# Chrome and Edge let no web page create a .cfg file, so the online installer adds .txt to those names. The games take
+# it off again, before anything reads a setting.
+edit("switch/src/perf_switch.cpp",
+     ("#include <mutex>\n", "#include <mutex>\n\n#include <sys/stat.h>\n"),
+     ("// For the clock report. Rates are only read, never set.\n",
+      """__attribute__((constructor(101))) void name_settings_files() {
+  for (const char* name : {"perf.cfg", "controls.cfg", "grip.cfg"}) {
+    char to[96], from[100];
+    const int folder = static_cast<int>(std::strrchr(kConfigPath, '/') - kConfigPath) + 1;
+    std::snprintf(to, sizeof(to), "%.*s%s", folder, kConfigPath, name);
+    std::snprintf(from, sizeof(from), "%s.txt", to);
+    struct stat info;
+    if (stat(from, &info) != 0) continue;
+    std::remove(to);
+    std::rename(from, to);
   }
 }
-void raise_locked(ClkrstSession& session, Raised& r, u32 want) {
-  u32 hz = 0;
-  if (R_FAILED(clkrstGetClockRate(&session, &hz))) return;
-  if (want == 0) {
-    if (r.restore != 0 && hz == r.set) clkrstSetClockRate(&session, r.restore);
-    r = {};
-  } else if (hz < want) {
-    if (r.restore == 0) r.restore = hz;
-    if (R_SUCCEEDED(clkrstSetClockRate(&session, want))) r.set = want;
-  }
-}
-void apply_gpu_boost_locked(Clocks& c) {
-  const int on = g_cpuBoost.load(std::memory_order_relaxed);
-  if (on < 0 || !c.ready()) return;
-  static const u32 handheld = known_rate(kartpad_opt("gpu_mhz", 768));
-  static const u32 docked = known_rate(kartpad_opt("gpu_mhz_docked", 921));
-  static const u32 memory = known_rate(kartpad_opt("emc_mhz", 1600));
-  const bool tv = appletGetOperationMode() == AppletOperationMode_Console;
-  raise_locked(c.gpu, g_gpuRaised, on ? (tv ? docked : handheld) : 0);
-  raise_locked(c.emc, g_emcRaised, on ? memory : 0);
-}
-void apply_cpu_boost_locked(Clocks& c) {
-"""),
-     ("extern \"C\" void kartpad_set_cpu_boost(int on) {\n",
-      "extern \"C\" void kartpad_set_cpu_boost(int on);\n"
-      "// Before the process ends: the rates raised here would otherwise stay for the menu.\n"
-      "extern \"C\" void kartpad_clocks_restore(void) {\n"
-      "  g_bootBoost.store(false, std::memory_order_relaxed);\n"
-      "  if (g_cpuBoost.load(std::memory_order_relaxed) == 1) kartpad_set_cpu_boost(0);\n"
-      "}\n\n"
-      "extern \"C\" void kartpad_set_cpu_boost(int on) {\n"),
-     ("  std::lock_guard lock(c.mutex);\n  apply_cpu_boost_locked(c);\n  if (previous != (on ? 1 : 0)) {\n",
-      "  std::lock_guard lock(c.mutex);\n  apply_cpu_boost_locked(c);\n  apply_gpu_boost_locked(c);\n"
-      "  if (previous != (on ? 1 : 0)) {\n"),
-     ("  std::lock_guard clockLock(c.mutex);\n  apply_cpu_boost_locked(c);\n",
-      "  std::lock_guard clockLock(c.mutex);\n  apply_cpu_boost_locked(c);\n  apply_gpu_boost_locked(c);\n"))
-edit("switch/src/main_switch.cpp",
-     ("extern \"C\" void kartpad_request_return_to_launcher() {\n",
-      "extern \"C\" void kartpad_clocks_restore(void);  // perf_switch.cpp\n"
-      "extern \"C\" void kartpad_request_return_to_launcher() {\n"),
-     ("  if (PerfDiag::Stop) PerfDiag::Stop();\n", "  if (PerfDiag::Stop) PerfDiag::Stop();\n  kartpad_clocks_restore();\n"))
-print("clocks: CPU, GPU and memory")
+
+// For the clock report. Rates are only read, never set.
+"""))
+print("settings files may be called .cfg.txt")
 
 # Every GPU operation has a full barrier before and after it, so two in a row meet twice. The one before is left
 # out when nothing was recorded, and nothing submitted, since the one after the previous operation. perf.cfg
@@ -761,79 +749,6 @@ print("small pictures wait for their shaders")
 
 
 # ---- After the seventh console test (2026-12-13) ------------------------------------------------------
-# The clocks did not hold: table tennis ran at 45 fps and later, in the same session, at 60. A clock tool on the
-# console (Horizon OC) sets a game without a profile back to stock when it sees the GPU rate change, and the rates
-# were only raised again once a second, right before they were logged. They are now checked ten times a second.
-# The [stages] line says how often they had been lowered, and how fast the CPU really ran.
-edit("switch/src/perf_switch.cpp",
-     ("#include <mutex>\n", "#include <mutex>\n\n#include \"clang_tls_switch.h\"\n"),
-     ("extern \"C\" void kartpad_set_cpu_boost(int on);\n", r"""namespace {
-std::atomic<u32> g_clkChecks{0}, g_clkCpuLow{0}, g_clkGpuLow{0}, g_clkEmcLow{0}, g_clkRealMhz{0};
-
-// 16000 dependent additions take 16000 cycles whatever the memory does.
-u32 measure_cpu_mhz() {
-  u64 n = 1000, x = 0;
-  const u64 t0 = armGetSystemTick();
-  __asm__ volatile(
-      "1:\n"
-      "add %0, %0, #1\n add %0, %0, #1\n add %0, %0, #1\n add %0, %0, #1\n"
-      "add %0, %0, #1\n add %0, %0, #1\n add %0, %0, #1\n add %0, %0, #1\n"
-      "add %0, %0, #1\n add %0, %0, #1\n add %0, %0, #1\n add %0, %0, #1\n"
-      "add %0, %0, #1\n add %0, %0, #1\n add %0, %0, #1\n add %0, %0, #1\n"
-      "subs %1, %1, #1\n b.ne 1b\n"
-      : "+r"(x), "+r"(n) : : "cc");
-  const u64 ns = armTicksToNs(armGetSystemTick() - t0);
-  return ns ? static_cast<u32>(16000ull * 1000ull / ns) : 0;
-}
-
-void clock_keeper(void*) {
-  kartpad_sync_clang_tls();
-  for (;;) {
-    svcSleepThread(100'000'000);
-    if (g_cpuBoost.load(std::memory_order_relaxed) != 1) continue;
-    Clocks& c = clocks();
-    {
-      std::lock_guard lock(c.mutex);
-      if (!c.ready()) continue;
-      u32 hz = 0;
-      g_clkChecks.fetch_add(1, std::memory_order_relaxed);
-      if (R_SUCCEEDED(clkrstGetClockRate(&c.cpu, &hz)) && hz < kBoostCpuHz)
-        g_clkCpuLow.fetch_add(1, std::memory_order_relaxed);
-      if (g_gpuRaised.set && R_SUCCEEDED(clkrstGetClockRate(&c.gpu, &hz)) && hz < g_gpuRaised.set)
-        g_clkGpuLow.fetch_add(1, std::memory_order_relaxed);
-      if (g_emcRaised.set && R_SUCCEEDED(clkrstGetClockRate(&c.emc, &hz)) && hz < g_emcRaised.set)
-        g_clkEmcLow.fetch_add(1, std::memory_order_relaxed);
-      apply_cpu_boost_locked(c);
-      apply_gpu_boost_locked(c);
-    }
-    // Being interrupted only makes it look slower, so the fastest of a second counts.
-    const u32 mhz = measure_cpu_mhz();
-    if (mhz > g_clkRealMhz.load(std::memory_order_relaxed)) g_clkRealMhz.store(mhz, std::memory_order_relaxed);
-  }
-}
-
-void start_clock_keeper() {
-  static std::atomic<bool> started{false};
-  if (started.exchange(true) || kartpad_opt("clk_keeper", 1) == 0) return;
-  static Thread thread;
-  if (R_SUCCEEDED(threadCreate(&thread, clock_keeper, nullptr, nullptr, 0x8000, 0x28, 0))) threadStart(&thread);
-}
-}  // namespace
-
-extern "C" void kartpad_set_cpu_boost(int on);
-"""),
-     ("  apply_gpu_boost_locked(c);\n  if (previous != (on ? 1 : 0)) {\n",
-      "  apply_gpu_boost_locked(c);\n  if (on) start_clock_keeper();\n  if (previous != (on ? 1 : 0)) {\n"),
-     ("    if (n > 0 && n < size - used) used += n;\n  }\n  return used;\n",
-      "    if (n > 0 && n < size - used) used += n;\n"
-      "    const int k = std::snprintf(buf + used, static_cast<size_t>(size - used),\n"
-      "                                \" real=%u lowered cpu/gpu/emc=%u/%u/%u of %u\", g_clkRealMhz.exchange(0),\n"
-      "                                g_clkCpuLow.exchange(0), g_clkGpuLow.exchange(0), g_clkEmcLow.exchange(0),\n"
-      "                                g_clkChecks.exchange(0));\n"
-      "    if (k > 0 && k < size - used) used += k;\n"
-      "  }\n  return used;\n"))
-print("clocks held")
-
 # A pause in the HOME menu while the game waits for the graphics thread is not a hang either.
 edit("build/wiicompiled-fpscr/runtime/src/hle/gx/gx_hle_thread.cpp",
      ("    uint64_t progressAt = start, lastBuilt = 0, lastRead = 0;\n",
