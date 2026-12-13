@@ -56,7 +56,7 @@ constexpr uint8_t kFmtCoreAccDpd = 2, kFmtFreestyleAccDpd = 5;
 constexpr int32_t kKpadErrNone = 0, kKpadErrNoController = -2;
 
 // MotionPlus. The pack's KPAD is a newer SDK than the PAL disc ResortCompiled reads, so its layout
-// was read again from this DOL (notes/PLAN.md, section 3):
+// was read again from this DOL:
 //   KPAD state: lis 0x8077 / addi 0x240, mulli 0x688 (PAL 0x8076A718, 0x668); KPADEnableMpls
 //   (800CCF40) stores the mode the game wants at +0x679 (PAL +0x659).
 //   Solver work area: pointer at r13-0x3B38 (PAL -15184), 0xDB0 bytes a channel as in PAL; the

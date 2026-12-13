@@ -4,7 +4,7 @@ This repository is licensed under the GNU General Public License, version 3 (`LI
 
 | Part | Origin | Licence |
 |---|---|---|
-| `source/WiiSports-NX`, `source/WiiSportsResort-NX` | Alex, changed by youla from 2026-12-12 on | GPLv3 |
+| `source/WiiSports-NX`, `source/WiiSportsResort-NX` | [Alex](https://github.com/Alexgg1014), changed by youla from 2026-12-12 on | GPLv3 |
 | `scripts/analyze.py`, `xmatch.py`, `rekey.py` | ResortCompiled, redluigi323 | GPLv3 |
 | `scripts/deko_native_modules.patch` and the Switch host code | KartPadNX, KawaiiBunga, used with permission and credit | GPLv3 |
 | Joy-Con axis conversion | Follows nezumiiruka | GPLv2 or later |

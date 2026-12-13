@@ -1,7 +1,7 @@
 # WiiSports-NX
 
 Wii Sports as native code through static recompilation with [WiiCompiled](https://github.com/patchzyy/Wiicompiled).
-Runs on PC and on Switch: all five sports play. **Start with [notes/HANDOFF.md](notes/HANDOFF.md)** (state, measurements, next steps).
+Runs on PC and on Switch: all five sports play.
 
 No Nintendo code or data belongs in this repository. Translated code, DOLs and NROs stay in `work/` and `out/`, which are ignored by git and must not be published.
 
@@ -20,8 +20,6 @@ bash scripts/build_all.sh
 ```
 
 `setup.sh` pins toolchains in `tools/` and sources in `external/`. Edit `config.env` with your dump paths before building. `build_all.sh` regenerates the runtime, translates, compiles and runs a boot test. `--runtime` stops after regenerating the runtime, and `git diff runtime` then shows any change.
-
-State and pending work: [notes/ESTADO.md](notes/ESTADO.md).
 
 ## Switch controls
 

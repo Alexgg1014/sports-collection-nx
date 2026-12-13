@@ -1,9 +1,6 @@
 # WiiSportsResort-NX
 
-Wii Sports Resort nativo en Nintendo Switch. Usa recompilación estática de WiiCompiled sobre la capa de Switch de KartPadNX, y sigue el mismo camino que el port de Wii Sports en `D:\XboxGames\Switch\WiiSports-NX`.
-
-- Plan: [notes/PLAN.md](notes/PLAN.md)
-- Estado: [notes/ESTADO.md](notes/ESTADO.md)
+Wii Sports Resort nativo en Nintendo Switch. Usa recompilación estática de WiiCompiled sobre la capa de Switch de KartPadNX, y sigue el mismo camino que el port de Wii Sports (`../WiiSports-NX`).
 
 Disco: el pack USA «Wii Sports + Wii Sports Resort» (`SP2E01`) o Resort PAL (`RZTP01`). Cada uno usa su propio volcado.
 

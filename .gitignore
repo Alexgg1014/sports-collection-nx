@@ -3,6 +3,7 @@
 /work/
 /out/
 /source/*/work/
+/source/*/notes/
 /source/*/external
 /source/*/runtime/
 *.nro

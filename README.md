@@ -9,7 +9,7 @@ recompilation: the games' code is translated to C++ and compiled for the Switch.
 > This repository has no game code, game data or finished NROs. The installer makes them in your browser, from your own disc.
 > Do not share the NROs it makes: they contain translated game code.
 
-**Original author:** Alex, who started the port and got both games running.
+**Original author:** [Alex](https://github.com/Alexgg1014), who started the port and got both games running.
 **Port continued by:** youla, with the work listed under [What changed](#what-changed-since-the-first-version).
 
 ## Important: clock speed
@@ -114,7 +114,7 @@ repository and a prompt to start another game.
 
 | Who | What |
 |---|---|
-| **Alex** | Original author of both ports |
+| **[Alex](https://github.com/Alexgg1014)** | Original author of both ports |
 | **youla** | Author of this version |
 | [patchzyy](https://github.com/patchzyy/Wiicompiled) | WiiCompiled, the recompiler |
 | [redluigi323](https://github.com/redluigi323/ResortCompiled) | ResortCompiled |
