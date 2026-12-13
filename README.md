@@ -12,11 +12,26 @@ recompilation: the games' code is translated to C++ and compiled for the Switch.
 **Original author:** Alex, who started the port and got both games running.
 **Port continued by:** youla, with the work listed under [What changed](#what-changed-since-the-first-version).
 
+## Important: clock speed
+
+The games never change your console's clocks. For smooth gameplay, these are the speeds they were tested at. Set them
+yourself with a clock tool such as sys-clk or Horizon OC:
+
+| Part | Handheld | Docked |
+|---|---|---|
+| CPU | 1785 MHz | 1785 MHz |
+| GPU | 768 MHz | 921 MHz |
+| Memory | 1600 MHz | 1600 MHz |
+
+> [!WARNING]
+> **Switch v1 or Lite:** do not simply copy these. They can be too much for your console, above all in handheld mode. Read up
+> on safe limits for your model first. Raising clocks makes more heat, uses more battery and is at your own risk.
+
+At stock speed the games run, but matches slow down.
+
 ## Known issues
 
-- **Not smooth at stock clocks.** The games run at whatever clocks your console has and never change them, so expect
-  slowdowns in matches at stock. Any clock tool works as usual, and what you set there stays. That is your own choice and at
-  your own risk: how much is safe differs per console, and the first model (v1) and the Switch Lite stand less.
+- **Not smooth at stock clocks.** Expect slowdowns in matches. See [clock speed](#important-clock-speed).
 - **The first version raised the clocks by itself.** If you have it, build the games again and replace the files.
 - **Mii avatars can look corrupted**, mostly the small Mii pictures at the top of the screen. This is flagged and will be
   fixed later, not in this version.
