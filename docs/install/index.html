@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="description" content="Builds Wii Sports and Wii Sports Resort for your Switch in this page, from your own disc.">
 <title>Installer - Sports Collection NX</title>
 <link rel="icon" href="icon.jpg">
 <link rel="stylesheet" href="style.css">
@@ -14,76 +15,65 @@
     <img src="icon.jpg" alt="" width="72" height="72">
     <div>
       <h1>Sports Collection NX installer</h1>
-      <p>Makes the launcher and both games for your Switch, from your own disc.</p>
+      <p>Builds the launcher and both games for your Switch in this page, from your own disc.</p>
     </div>
   </header>
 
-  <!-- On the website: how to start the part that runs on the PC. -->
-  <section id="web" hidden>
-    <p class="note">No game code or game data is on this site. Compiling needs your PC's own power, so the installer runs there.
-      Your disc image never leaves your computer.</p>
-    <h2>You need</h2>
-    <ul>
-      <li>Windows 10 or 11 (64-bit), 16 GB of memory and 12 GB of free space.</li>
-      <li>Your own copy of the American disc with both games on it, as an image file. Its ID is <code>SP2E01</code>.
-        <code>.iso</code>, <code>.wbfs</code>, <code>.rvz</code> and <code>.nkit.iso</code> all work.</li>
-      <li>The Mii parts, which are not on that disc: <code>RFL_Res.dat</code> from your own Wii's memory, or your own
-        Mario Kart Wii disc image.</li>
-      <li>A Switch that runs homebrew (Atmosph&egrave;re).</li>
-    </ul>
-    <h2>Install</h2>
-    <ol class="steps">
-      <li><b>Download the installer</b> and unpack it to a short path, such as <code>C:\sports-nx</code>.
-        <p><a class="button" id="zip" href="#">Download the installer (.zip)</a></p></li>
-      <li><b>Open <code>Start-Installer.cmd</code></b> in that folder. This page opens again, connected to your PC.
-        Everything it needs is inside: nothing else is downloaded.</li>
-      <li><b>Pick your disc image</b> and press Start. It makes the launcher and both games, and puts the game files next to them.</li>
-      <li><b>Copy the finished <code>switch</code> folder</b> to the root of your SD card, and play.</li>
-    </ol>
-    <p><a href="../">About the port, controls and known issues</a></p>
-  </section>
+  <section>
+    <p class="note">Your files stay on this computer: nothing is uploaded, and there is nothing to install.
+      This site has no game code or game data. Both are made here from your disc.</p>
+    <p id="unfit" class="note bad" hidden></p>
 
-  <!-- On the PC: the installer itself. -->
-  <section id="app" hidden>
     <form id="form">
       <div class="field">
         <label for="image">Your disc image</label>
-        <p id="image-help">The American disc with both games (SP2E01).</p>
-        <div class="row"><input id="image" required spellcheck="false" aria-describedby="image-help"><button type="button" data-pick="image">Browse</button></div>
-      </div>
-      <div class="field">
-        <label for="mii">Mii parts</label>
-        <p id="mii-help">RFL_Res.dat from your Wii, or your Mario Kart Wii disc image. The games ask for it at the start without it.</p>
-        <div class="row"><input id="mii" spellcheck="false" aria-describedby="mii-help"><button type="button" data-pick="mii">Browse</button></div>
+        <p id="image-help">The American disc with both games on it (<code>SP2E01</code>), as <code>.iso</code>, <code>.wbfs</code> or <code>.nkit.iso</code>.</p>
+        <input type="file" id="image" required aria-describedby="image-help image-note">
+        <p id="image-note" class="check" role="status"></p>
       </div>
       <div class="field">
         <label for="cover">Your own cover picture (optional)</label>
-        <p id="cover-help">For the launcher's cards and icons. Without it, the project's own drawings are used.</p>
-        <div class="row"><input id="cover" spellcheck="false" aria-describedby="cover-help"><button type="button" data-pick="cover">Browse</button></div>
+        <p id="cover-help">For the launcher's cards and icons: a front cover with Wii Sports on its upper half and Resort below.
+          Without it, the project's own drawings are used.</p>
+        <input type="file" id="cover" accept="image/*" aria-describedby="cover-help">
       </div>
-      <div class="field">
-        <label for="out">Where to put the finished files</label>
-        <p id="out-help">A folder on your PC with 1.5 GB free, or the SD card itself.</p>
-        <div class="row"><input id="out" required spellcheck="false" aria-describedby="out-help"><button type="button" data-pick="out">Browse</button></div>
-      </div>
-      <button class="button" id="start">Start</button>
+      <button class="button" id="start">Build my games</button>
+      <p id="where" class="check"></p>
     </form>
 
     <div id="progress" hidden>
+      <p>Keep this tab open. It takes about 15 to 30 minutes, depending on your computer.</p>
       <ol id="steps"></ol>
       <p id="status" role="status"></p>
-      <pre id="log" tabindex="0" aria-label="Details"></pre>
       <button type="button" id="stop">Stop</button>
     </div>
 
     <div id="result" hidden>
       <h2 id="result-title" tabindex="-1"></h2>
       <p id="result-text"></p>
-      <button class="button" type="button" id="open">Open the folder</button>
-      <button type="button" id="again">Change the files</button>
+      <p><a class="button" id="save" hidden>Save the .zip</a></p>
+      <button type="button" id="again">Back to the files</button>
     </div>
+
+    <details id="details" hidden><summary>Details</summary><pre id="log" tabindex="0" aria-label="Details"></pre></details>
+  </section>
+
+  <section>
+    <h2>You need</h2>
+    <ul>
+      <li>Chrome or Edge on a computer with at least 8 GB of memory. Firefox gives you one <code>.zip</code> instead of a folder.</li>
+      <li>Your own disc, as an image file. Other discs, such as the separate Wii Sports disc, hold different builds and do not work.</li>
+      <li>A Switch that runs homebrew (Atmosph&egrave;re) and 1.5 GB free on its SD card.</li>
+    </ul>
+    <h2>On the Switch</h2>
+    <ol>
+      <li>Copy the finished <code>switch</code> folder to the root of the SD card.</li>
+      <li>Hold R while starting any installed game, so the homebrew menu has all the memory.</li>
+      <li>Open <b>Sports Collection Launcher</b> and pick a game.</li>
+    </ol>
+    <p><a href="../">About the port, controls and known issues</a></p>
   </section>
 </main>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

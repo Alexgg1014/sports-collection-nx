@@ -6,7 +6,7 @@ recompilation: the games' code is translated to C++ and compiled for the Switch.
 **[Open the web installer](https://youlax.github.io/sports-collection-nx/install/)**
 
 > [!IMPORTANT]
-> This repository has no game code, game data or finished NROs. The installer makes them on your PC from your own disc.
+> This repository has no game code, game data or finished NROs. The installer makes them in your browser, from your own disc.
 > Do not share the NROs it makes: they contain translated game code.
 
 **Original author:** Alex, who started the port and got both games running.
@@ -25,23 +25,23 @@ recompilation: the games' code is translated to C++ and compiled for the Switch.
 
 ## Install
 
-You need Windows 10 or 11, 16 GB of memory, 12 GB of free space, a Switch that runs homebrew, and:
+Everything happens in the installer's page. There is nothing to install, and your files are not uploaded. You need:
 
-- your own image of the American disc with both games on it (`SP2E01`). Other discs have different builds and are refused.
-- the Mii parts, which are not on that disc: `RFL_Res.dat` from your own Wii, or your own Mario Kart Wii disc image.
+- Chrome or Edge on a computer with at least 8 GB of memory.
+- your own image of the American disc with both games on it (`SP2E01`), as `.iso`, `.wbfs` or `.nkit.iso`. Other discs have
+  different builds and are refused.
+- a Switch that runs homebrew, with 1.5 GB free on its SD card.
 
-1. Download `sports-collection-installer.zip` from the web installer page and unpack it to a short path, such as `C:\sports-nx`.
-2. Open `Start-Installer.cmd`. The installer opens in your browser.
-3. Pick your disc image and press Start. It makes the launcher and both games and puts the game files next to them.
-   Everything it needs is in the .zip.
-4. Copy the finished `switch` folder to the root of the SD card.
-5. On the Switch, hold **R** while starting any game to open the homebrew menu, then open the launcher. The Album does not
+1. Open the [web installer](https://youlax.github.io/sports-collection-nx/install/) and pick your disc image.
+2. Press *Build my games* and pick a folder, or the SD card itself. Keep the tab open until it is done.
+3. Copy the finished `switch` folder to the root of the SD card, if you did not pick the card.
+4. On the Switch, hold **R** while starting any game to open the homebrew menu, then open the launcher. The Album does not
    give the games enough memory.
 
-To build from the source code instead, open the same file in a copy of this repository. It then gets about 1.9 GB of
-compilers and tools from their own pages.
-
 The installer makes three programs: `wiisports-launcher.nro`, `wiisports.nro` and `wiisportsresort.nro`.
+
+The games use the Miis saved on your Switch. The first time you start a game it also converts the console's own Mii face and
+hair parts, which takes a few seconds.
 
 ## Launcher
 
@@ -80,7 +80,7 @@ Press a button on a Joy-Con to join as player 1.
 - Motion is no longer inverted, and one person can hold two Joy-Cons.
 - Fixed: the blank screen in table tennis, the two-player screen, missing and repeating sound, and several crashes.
 - Picture up to 720p, never below the Wii's, and shaders prepared before the game starts.
-- A launcher, an installer, and builds that need no second disc.
+- A launcher, an installer that builds the games inside a web page, and builds that need no second disc.
 
 ## Make the next Wii port
 
@@ -91,8 +91,8 @@ repository and a prompt to start another game.
 |---|---|
 | `source/` | The port: build script, runtime changes, controllers, address maps |
 | `launcher/` | The launcher and its PC preview |
-| `installer/` | The helper behind the web installer |
-| `docs/` | The website, the installer page and the guide |
+| `docs/` | The website, the online installer and the guide |
+| `web/` | How the online installer's parts are made, and the same build on a PC |
 
 ## Credits
 
@@ -106,6 +106,7 @@ repository and a prompt to start another game.
 | [Luke Street](https://github.com/encounter/aurora) | Aurora and nod |
 | [ChanseyIsTheBest](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base) | The porting and optimising guides this work followed |
 | [Guto Recomp](https://github.com/gerisson1996/gow-collection-nx) | The idea of a collection launcher |
+| [ChanseyIsTheBest](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_installer) | The web installers this one is modelled on |
 | Dolphin, devkitPro, deko3d, Nunito | Replacement fonts, toolchain, graphics API, typeface |
 
 Parts of this version were written with Claude.

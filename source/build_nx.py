@@ -9,7 +9,6 @@ Same steps and options as the projects' scripts/build_switch.sh, without Git Bas
 devkitPro or a Mario Kart disc (rekey_saved.py uses the saved address map). The output holds
 translated game code: for your own console only.
 """
-import hashlib
 import json
 import os
 import re
@@ -144,22 +143,10 @@ def stage(g, run, ws, logs):
     p.write_bytes(text.replace("{ 0x801A1F58u, 0x801938FCu }", g["exempt"]).encode("utf8"))
     fix_paired_floats(wc / "translator/src/Translator.Core/CodeGen")
     # The .NET 9 SDK already installed builds it; the toolkit brings only the runtime.
-    sdk = B / "dotnet-sdk/dotnet.exe"  # the installer's own copy, when the PC had none
+    sdk = B / "dotnet-sdk/dotnet.exe"  # web/build_pc.py's copy, when the PC had none
     if not sdk.exists():
         sdk = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "dotnet/dotnet.exe"
     e = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1", NUGET_PACKAGES=str(B / "nuget"))
-    # A release of the installer brings the translator compiled. It is used only for exactly these sources.
-    src, mark = wc / "translator/src", hashlib.sha256()
-    for path in sorted(p for p in src.rglob("*") if p.suffix in (".cs", ".csproj", ".props") and not {"bin", "obj"} & set(p.parts)):
-        mark.update(path.relative_to(src).as_posix().encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
-    (ws / "translator.sha256").write_text(mark.hexdigest())
-    ready = B / "translator" / g["project"]
-    if ready.exists() and (ready / "source.sha256").read_text() == mark.hexdigest():
-        shutil.copytree(ready / "bin", src / "Translator.Cli/bin/Release/net8.0", dirs_exist_ok=True)
-        print("--- translator: the compiled one")
-        if keep.exists():
-            keep.rename(build)
-        return
     with open(logs / "translator-build.log", "w") as fh:
         rc = subprocess.run([str(sdk), "build", str(wc / "translator/src/Translator.Cli/Translator.Cli.csproj"), "-c", "Release",
                              "--nologo", "-v", "quiet"], env=e, stdout=fh, stderr=subprocess.STDOUT, cwd=wc / "translator").returncode

@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""The installer's work: from your own disc image to a folder for the SD card.
+"""The same build as the online installer, on a PC and from the source code. It leaves the work tree make_kit.py needs.
 
-    steps.py <disc image> <output folder> [--mii <RFL_Res.dat | RFLRes01.arc | disc image>] [--cover <picture>]
+    build_pc.py <disc image> <output folder> [--cover <picture>]
 
 Nothing here contains game code or data. Everything is made on this PC from the image you pick, and stays on it.
-server.py runs this and shows it in the browser; it also works alone, from a command prompt.
-Lines that start with "@@" are for server.py: "@@step <n> <text>", "@@done <folder>".
+Needs Windows 10 or 11, Python 3.12 or newer, 16 GB of memory and 12 GB of free space. The first run gets about 1.9 GB of
+compilers and sources from their own pages. Most people want the online installer instead, which needs none of this.
 """
 import argparse
 import hashlib
-import json
 import os
 import shutil
-import struct
 import subprocess
 import sys
-import tarfile
 import time
 import urllib.request
 import zipfile
@@ -57,7 +54,7 @@ def say(text):
 
 
 def step(n):
-    say(f"@@step {n} {STEPS[n]}")
+    say(f"--- {n + 1} of {len(STEPS)}: {STEPS[n]}")
 
 
 def file_hash(path, kind="sha256"):
@@ -153,34 +150,6 @@ def sources():
         say(f"{repo} at {commit[:12]}")
 
 
-def release_pack():
-    """The tools that come inside a release of the installer. True when they are ready."""
-    done = BUILD / "pack.sha256"
-    info = TOP / "pack/pack.json"
-    if not info.exists():
-        return False
-    info = json.loads(info.read_text())
-    if done.exists() and done.read_text() == info["sha256"]:
-        return True
-    path = TOP / "pack/pack.tar.xz"
-    say("Unpacking the tools. This takes a minute or two, the first time only.")
-    if file_hash(path) != info["sha256"]:
-        raise Stop("The download is damaged. Download the installer again.")
-    root = "\\\\?\\" + str(TOP)  # some of these paths are long
-    shown = time.time()
-    with tarfile.open(path, "r|xz") as tar:
-        for count, item in enumerate(tar):
-            tar.extract(item, root, filter="data")
-            if time.time() - shown > 2:
-                shown = time.time()
-                say(f"{count} files")
-    for name, original in info["copies"].items():
-        os.makedirs(os.path.dirname(root + "\\" + name.replace("/", "\\")), exist_ok=True)
-        shutil.copy2(root + "\\" + original.replace("/", "\\"), root + "\\" + name.replace("/", "\\"))
-    done.write_text(info["sha256"])
-    return True
-
-
 def has_sdk():
     exe = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "dotnet/dotnet.exe"
     if not exe.exists():
@@ -240,32 +209,6 @@ def read_disc(image):
     say("Both games are on the disc, in the right version.")
 
 
-def mii_file(source):
-    """The face parts of the Mii characters: not on this disc, so from another file of yours."""
-    source = Path(source)
-    data = source.read_bytes() if source.stat().st_size < 64 << 20 else None
-    if data is None:  # a disc image: Mario Kart Wii's has them in contents/RFLRes01.arc
-        out = WORK / "mii-disc"
-        shutil.rmtree(out, ignore_errors=True)
-        run(nodtool(), "--no-color", "extract", "-q", source, out)
-        arc = next(out.rglob("RFLRes01.arc"), None) or next(out.rglob("RFL_Res.dat"), None)
-        data = arc.read_bytes() if arc else b""
-        shutil.rmtree(out, ignore_errors=True)
-    if data[:4] == b"\x55\xAA\x38\x2D":  # U8 archive
-        root = struct.unpack_from(">I", data, 4)[0]
-        count = struct.unpack_from(">I", data, root + 8)[0]
-        names = root + count * 12
-        for i in range(1, count):
-            word, at, size = struct.unpack_from(">III", data, root + i * 12)
-            begin = names + (word & 0xFFFFFF)
-            if word >> 24 == 0 and data[begin:data.index(b"\0", begin)] == b"RFL_Res.dat":
-                return data[at:at + size]
-        data = b""
-    if not 100_000 < len(data) < 4 << 20:
-        raise Stop("No Mii parts in that file. Pick RFL_Res.dat from a Wii's memory, RFLRes01.arc, or a disc image that has it.")
-    return data
-
-
 def build_game(game):
     run(sys.executable, "-u", TOP / "source/build_nx.py", game["key"], "stage", env={"NX_JOBS": str(jobs())})
 
@@ -303,7 +246,7 @@ def launcher(cover):
     return assets
 
 
-def sd_folder(out, assets, mii):
+def sd_folder(out, assets):
     switch = out / "switch"
     switch.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(BUILD / "wiisports-launcher.nro", switch / "wiisports-launcher.nro")
@@ -326,10 +269,6 @@ def sd_folder(out, assets, mii):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(path, dest)
                 count, total = count + 1, total + path.stat().st_size
-        if mii:
-            face = home / "NAND/shared2/menu/FaceLib/RFL_Res.dat"
-            face.parent.mkdir(parents=True, exist_ok=True)
-            face.write_bytes(mii)
         marker.write_bytes(b"KARTPAD-DVD-EXTRACT-V1\n")  # last, so a half-made folder is never taken for a good one
         say(f"{game['nro']}: {count} files, {total >> 20} MB")
 
@@ -338,10 +277,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("image", type=Path)
     ap.add_argument("out", type=Path)
-    ap.add_argument("--mii", type=Path)
     ap.add_argument("--cover", type=Path)
     o = ap.parse_args()
-    for path in (o.image, o.mii, o.cover):
+    for path in (o.image, o.cover):
         if path and not path.is_file():
             raise Stop(f"{path} is not there.")
     if len(str(TOP)) > 60 or " " in str(TOP) or not str(TOP).isascii():
@@ -349,27 +287,22 @@ def main():
     if shutil.disk_usage(TOP).free < 12 << 30:
         raise Stop("At least 12 GB must be free on this drive.")
     step(0)
-    if not release_pack():  # from the source code: get everything from its own page
-        sources()
-        tools()
+    sources()
+    tools()
     step(1)
     read_disc(o.image)
-    mii = mii_file(o.mii) if o.mii else None
     for n, game in enumerate(GAMES):
         step(2 + n)
         build_game(game)
     step(4)
     assets = launcher(o.cover)
     step(5)
-    sd_folder(o.out, assets, mii)
-    if not mii:
-        say("Without the Mii parts the games stop at the start and ask for them. Run this again with that file to add them.")
-    say(f"@@done {o.out}")
+    sd_folder(o.out, assets)
+    say(f"Ready. Copy the switch folder from {o.out} to the root of the SD card.")
 
 
 if __name__ == "__main__":
     try:
         main()
     except Stop as e:
-        say(f"@@error {json.dumps(str(e))}")
-        sys.exit(1)
+        sys.exit(f"It stopped: {e}")

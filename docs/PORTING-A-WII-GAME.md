@@ -49,7 +49,7 @@ runs, and nothing tells you.
 2. Log every SDK function that has no replacement, with the caller's address.
 3. Work on a PC build as long as you can. It starts in seconds and has a debugger.
 4. Games on a shared disc can expect a menu to have prepared things. Here that menu sets the current folder, so the
-   port lays the files out as the menu leaves them (`targets()` in `installer/steps.py`).
+   port lays the files out as the menu leaves them (`targets()` in `web/build_pc.py`).
 
 ## 4. Numbers: where translation goes wrong quietly
 
@@ -111,7 +111,20 @@ is worked out from rotation and needs a re-center button.
   with two Joy-Cons never got a Nunchuk. Now the opposite Joy-Con completes the pair, and SL + SR adds a player
   (`ClaimControllers` in `wsports_wiimote.cpp`).
 
-## 8. The build
+## 8. Miis
+
+Wii games draw Miis with a library that reads every face, eye and hairstyle from a system file, `RFL_Res.dat`. It is on no
+game's disc except Mario Kart Wii's. Every Switch has the same parts in a system archive, `0100000000000802`, in more detail
+and another format. `source/tooling/mii/` converts them on the console at the first start:
+
+- The order of the parts is the same on both consoles, apart from a few slots for surprised and winking faces.
+- The pictures are four times as large, in BC4, BC5 and ASTC. They are averaged down and packed in the Wii's formats.
+- The shapes have up to twice the triangles, and the Wii's buffers have a fixed size that nothing checks. Points are removed
+  in order of least visible change until everything fits. The face must also stay below the layer with eyes and mouth.
+
+`test_mii_parts.c` runs the same code on a PC.
+
+## 9. The build
 
 `source/build_nx.py` runs on plain Windows, without Git Bash or an installed devkitPro.
 
@@ -130,16 +143,21 @@ a patch that silently does not apply costs days.
 | `source/rekey_saved.py` | Building without a reference disc |
 | `source/tooling/extra_edits.py` | All shared changes to the runtime and renderer, in order, with reasons |
 | `source/tooling/malloc_switch.c` | The pool allocator and the leak tracer |
+| `source/tooling/mii/` | The Switch's Mii parts as a Wii file |
 | `source/tooling/winpatch.py` | `patch` in Python |
 | `source/*/scripts/xmatch.py`, `rekey.py`, `analyze.py` | Finding SDK functions in a new game |
 | `launcher/` | A launcher that chains to other NROs, with a PC preview |
-| `installer/` | Letting people build from their own disc |
+| `docs/install/`, `web/` | Letting people build from their own disc, inside a web page |
 
-## 9. Give people a builder
+## 10. Give people a builder
 
-Do not host NROs. The installer reads the player's own disc, checks it, builds on their PC and writes a folder for the SD
-card. `installer/make_pack.py` puts the installer and every tool in one .zip for your Releases page. Test that .zip in an
-empty folder without internet: ours missed two files the first time. To use it for another game, change `GAMES`, `DISC_ID` and `targets()` in `installer/steps.py`.
+Do not host NROs: they have translated game code in them. Build them in the player's browser instead. The page in
+`docs/install` reads the player's own disc, translates and compiles the games with WebAssembly builds of the translator and
+of clang, links them with libraries that were compiled beforehand, and writes a folder for the SD card. Nothing is uploaded
+and the player installs nothing. [web/README.md](../web/README.md) has the recipe and what to change for another game.
+
+Compare the page's results with your PC build before you publish: the data files must be identical, and so must the machine
+code of a few large files.
 
 ## A prompt to start the next port
 

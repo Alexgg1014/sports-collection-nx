@@ -1,117 +1,127 @@
-"use strict";
+import { build, checkDisc, compilers } from "./lib/build.js";
+import { Stop } from "./lib/disc.js";
+import { FolderOutput, ZipOutput } from "./lib/files.js";
+import { Zip } from "./lib/zip.js";
+
 const $ = (id) => document.getElementById(id);
-const FIELDS = ["image", "mii", "cover", "out"];
-// Same order as STEPS in installer/steps.py.
-const STEPS = ["Prepare the tools", "Read your disc", "Build the first game", "Build the second game",
-  "Build the launcher", "Make the SD card folder"];
+const FOLDERS = "showDirectoryPicker" in window;
+let picked = null;
+let stop = null, started = 0, saved = "";
 
-if (location.hostname === "127.0.0.1") local();
-else website();
+const missing = !("DecompressionStream" in window) || !("OffscreenCanvas" in window) || !navigator.storage?.getDirectory || !crypto.subtle;
+if (missing || /Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) {
+  $("unfit").textContent = missing ? "This browser is too old for the installer. Use a current Chrome or Edge." : "Phones and tablets do not have enough memory for this. Open the page on a computer.";
+  $("unfit").hidden = false;
+  $("start").disabled = missing;
+}
+$("where").textContent = FOLDERS ? "Next you pick where the finished folder goes: any folder on this computer, or the SD card." : "You get one .zip with the finished folder.";
 
-function website() {
-  $("web").hidden = false;
-  // https://<owner>.github.io/<repository>/install/
-  const owner = location.hostname.split(".")[0], repo = location.pathname.split("/")[1];
-  if (location.hostname.endsWith(".github.io") && repo) $("zip").href = `https://github.com/${owner}/${repo}/releases/latest/download/sports-collection-installer.zip`;
+function note(id, text, bad) {
+  $(id).textContent = text;
+  $(id).classList.toggle("bad", !!bad);
+}
+function problem(e) {
+  if (!(e instanceof Stop)) console.error(e);
+  return e.name === "NotReadableError" ? "The browser could not read that file. If it moved or changed, pick it again."
+    : e.name === "QuotaExceededError" ? "There is not enough free space. The games need about 1.5 GB." : String(e.message || e);
 }
 
-function local() {
-  $("app").hidden = false;
-  const key = location.hash.slice(1);
-  let timer = 0, editing = false;
+// The image is looked at as soon as it is picked, so a wrong one is known before the build.
+let turn = 0;
+$("image").onchange = async () => {
+  const mine = ++turn, file = $("image").files[0];
+  picked = null;
+  if (!file) return note("image-note", "");
+  note("image-note", "Checking...");
+  picked = checkDisc(file);
+  try { await picked; if (mine === turn) note("image-note", "Both games are on this disc."); } catch (e) { if (mine === turn) note("image-note", problem(e), true); }
+};
+if ($("image").files.length) $("image").onchange();
 
-  async function call(path, body) {
-    const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Key": key, ...(body && { "Content-Type": "application/json" }) },
-      body: body && JSON.stringify(body) });
-    if (r.status === 403) throw new Error("Open this page from the installer's window: its address has the key.");
-    if (!r.ok) throw new Error(`The helper answered with ${r.status}.`);
-    return r.json();
-  }
-
-  for (const id of FIELDS) $(id).value = sessionStorage.getItem(id) || "";
-  for (const b of document.querySelectorAll("[data-pick]")) {
-    b.setAttribute("aria-label", `Browse: ${document.querySelector(`label[for=${b.dataset.pick}]`).textContent}`);
-    b.onclick = async () => {
-      b.disabled = true;
-      try {
-        const { path } = await call("/api/pick", { kind: b.dataset.pick });
-        if (path) $(b.dataset.pick).value = path;
-      } catch (e) { fail(e.message); }
-      b.disabled = false;
-      b.focus();
-    };
-  }
-
-  function clean(value) { return value.trim().replace(/^"|"$/g, ""); }
-
-  $("form").onsubmit = async (event) => {
-    event.preventDefault();
-    const options = {};
-    for (const id of FIELDS) {
-      options[id] = clean($(id).value);
-      sessionStorage.setItem(id, options[id]);
-    }
-    try {
-      const { error } = await call("/api/start", options);
-      if (error) return fail(error);
-      editing = false;
-      refresh();
-    } catch (e) { fail(e.message); }
-  };
-  $("stop").onclick = async () => { await call("/api/stop", {}); refresh(); };
-  $("open").onclick = () => call("/api/open", {});
-  $("again").onclick = () => { editing = true; show("form"); $("image").focus(); };
-
-  function show(...ids) {
-    for (const id of ["form", "progress", "result"]) $(id).hidden = !ids.includes(id);
-  }
-
-  function result(title, text, done) {
-    const isNew = $("result").hidden || $("result-title").textContent !== title;
-    $("result-title").textContent = title;
-    $("result-text").textContent = text;
-    $("open").hidden = !done;
-    if (isNew) $("result-title").focus();
-  }
-
-  function fail(text) {
-    show("form", "result");
-    result("That did not work", text, false);
-  }
-
-  function draw(s) {
-    if (s.state === "idle" || editing) return show("form");
-    show("progress", ...(s.state === "running" || s.state === "stopping" ? [] : ["result"]));
-    $("steps").replaceChildren(...STEPS.map((name, i) => {
-      const li = document.createElement("li");
-      const state = i < s.step || s.state === "done" ? "done" : i === s.step ? (s.state === "failed" ? "failed" : "now") : "next";
-      li.className = state;
-      li.textContent = name;
-      const word = { done: "done", now: "working", failed: "stopped here", next: "" }[state];
-      if (word) li.append(Object.assign(document.createElement("span"), { textContent: word }));
-      return li;
-    }));
-    const minutes = Math.floor(s.seconds / 60);
-    const status = s.state === "running" ? `Step ${s.step + 1} of ${STEPS.length}. ${minutes ? `${minutes} min so far.` : "Just started."}` : "";
-    if ($("status").textContent !== status) $("status").textContent = status;
-    $("stop").hidden = s.state !== "running";
-    const log = $("log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
-    log.textContent = s.lines.join("\n");
-    if (atEnd) log.scrollTop = log.scrollHeight;
-    if (s.state === "done") result("Ready for your Switch",
-      `Copy the "switch" folder from ${s.folder} to the root of your SD card. Then hold R while starting any game and open the launcher.`, true);
-    if (s.state === "failed") result("It stopped", `${s.error}\n\nEverything is also in build\\installer.log. Starting again continues with what is already there.`, false);
-  }
-
-  async function refresh() {
-    clearTimeout(timer);
-    try {
-      const s = await call("/api/status");
-      draw(s);
-      if (s.state === "running" || s.state === "stopping") timer = setTimeout(refresh, 1000);
-    } catch (e) {
-      fail(e instanceof TypeError ? "The installer's window was closed. Open Start-Installer.cmd again." : e.message);
-    }
-  }
-  refresh();
+const show = (...ids) => { for (const id of ["form", "progress", "result"]) $(id).hidden = !ids.includes(id); };
+const lines = [];
+function log(line) {
+  lines.push(line);
+  if (lines.length > 3000) lines.splice(0, 500);
+  const box = $("log"), atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+  box.textContent = lines.join("\n");
+  if (atEnd) box.scrollTop = box.scrollHeight;
 }
+
+function draw(s) {
+  const rows = [["Load the tools", s.load], ["Copy the game files", s.files]];
+  for (const [i, name] of ["Wii Sports", "Wii Sports Resort"].entries()) {
+    const g = s.games[i];
+    rows.push([`${name}: translate the code`, g.translate], [`${name}: compile`, g.compile], [`${name}: finish`, g.link]);
+  }
+  $("steps").replaceChildren(...rows.map(([name, part]) => {
+    const li = document.createElement("li"), percent = Math.min(99, Math.floor(part * 100));
+    li.className = part >= 1 ? "done" : part > 0 ? "now" : "next";
+    li.textContent = name;
+    if (part > 0) li.append(Object.assign(document.createElement("span"), { textContent: part >= 1 ? "done" : `${percent}%` }));
+    return li;
+  }));
+}
+function clock() {
+  const minutes = Math.floor((performance.now() - started) / 60000), text = minutes ? `${minutes} min so far.` : "Just started.";
+  if ($("status").textContent !== text) $("status").textContent = text;
+}
+
+function result(title, text, file) {
+  show("result");
+  $("result-title").textContent = title;
+  $("result-text").textContent = text;
+  if (saved) URL.revokeObjectURL(saved);
+  saved = file ? URL.createObjectURL(file) : "";
+  $("save").hidden = !file;
+  if (file) { $("save").href = saved; $("save").download = "sports-collection-nx.zip"; }
+  $("result-title").focus();
+}
+
+const leaving = (e) => e.preventDefault();
+
+// The build itself, apart from how the files were picked.
+export async function start({ disc, cover, output, size }) {
+  stop = new AbortController();
+  started = performance.now();
+  lines.length = 0;
+  show("progress");
+  $("details").hidden = false;
+  const timer = setInterval(clock, 1000);
+  clock();
+  const awake = await navigator.wakeLock?.request("screen").catch(() => null);
+  addEventListener("beforeunload", leaving);
+  try {
+    const file = await build({ disc, cover, output, size, report: draw, log, signal: stop.signal });
+    const minutes = Math.max(1, Math.round((performance.now() - started) / 60000));
+    log(`Finished in ${minutes} min.`);
+    result("Ready for your Switch", (file ? "Save the .zip and unpack it, then copy" : "Copy") + ' the "switch" folder to the root of your SD card. If you picked the SD card itself, it is already there.\n\n'
+      + "Then hold R while starting any installed game and open Sports Collection Launcher. Each game takes a few extra seconds the first time.", file);
+    return true;
+  } catch (e) {
+    const text = problem(e);
+    log(text);
+    result(text === "Stopped." ? "Stopped" : "That did not work", text === "Stopped." ? "The folder you picked may have unfinished files in it." : text, null);
+    return false;
+  } finally {
+    clearInterval(timer);
+    removeEventListener("beforeunload", leaving);
+    awake?.release();
+  }
+}
+
+$("form").onsubmit = async (event) => {
+  event.preventDefault();
+  $("start").disabled = true;
+  try {
+    // First the folder: the browser only lets a page ask for one right after a click.
+    const folder = FOLDERS ? await window.showDirectoryPicker({ id: "sports-collection", mode: "readwrite" }) : null;
+    const disc = await picked;
+    const output = folder ? new FolderOutput(folder) : await ZipOutput.create(Zip);
+    await start({ disc, cover: $("cover").files[0], output, size: compilers() });
+  } catch (e) {
+    if (e.name !== "AbortError") { result("That did not work", problem(e), null); }
+  } finally { $("start").disabled = missing; }
+};
+$("stop").onclick = () => stop.abort();
+$("again").onclick = () => { show("form"); $("image").focus(); };

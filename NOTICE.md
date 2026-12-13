@@ -10,23 +10,27 @@ This repository is licensed under the GNU General Public License, version 3 (`LI
 | Joy-Con axis conversion | Follows nezumiiruka | GPLv2 or later |
 | `source/sd/*/font_*.bin` | Dolphin Emulator's free replacement fonts | See the Dolphin project |
 | `launcher/fonts/Nunito-*.ttf` | The Nunito Project Authors | SIL Open Font License 1.1 (`launcher/fonts/OFL-Nunito.txt`) |
+| `source/tooling/mii` | Written for this project. The layout of the Wii's file follows the documentation in [SMGCommunity/Petari](https://github.com/SMGCommunity/Petari) | GPLv3 |
 | Launcher pictures and tune | Made for this project | GPLv3 |
 
-## Inside the installer's .zip
+## Inside the online installer
 
-A release of the installer has these tools inside, so players download nothing else. They are unchanged, and each one's
-source is at the link. Built from the source code, the installer gets them from their own pages instead.
+`docs/install/engine` holds these parts in compiled form, so that the page can build the games. Each one's source is at the
+link, and [web/README.md](web/README.md) says how they were compiled.
 
 | Part | Version | Licence |
 |---|---|---|
-| [WiiCompiled](https://github.com/patchzyy/Wiicompiled), also compiled | `1912292c804f` | GPLv3 |
+| [WiiCompiled](https://github.com/patchzyy/Wiicompiled): runtime, and the translator as WebAssembly | `1912292c804f` | GPLv3 |
 | [ResortCompiled](https://github.com/redluigi323/ResortCompiled) | `604878918c53` | GPLv3 |
 | [KartPadNX](https://github.com/KawaiiBunga/KartPadNX) and its prebuilt libraries and renderer shaders | `8b4721a3c250`, `014cd11c83f7`, builder 0.5.0-Beta | GPLv3 |
-| [LLVM](https://github.com/llvm/llvm-project/releases/tag/llvmorg-19.1.7) | 19.1.7 | Apache 2.0 with LLVM exception |
-| [devkitPro](https://github.com/devkitPro): devkitA64's libraries, libnx, Switch portlibs | from the `devkitpro/devkita64` image | Each library's own, in `build/tools/devkitpro/portlibs/switch/licenses` |
-| [CMake](https://github.com/Kitware/CMake) | 3.31.12 | BSD 3-Clause |
-| [Ninja](https://github.com/ninja-build/ninja) | 1.13.2 | Apache 2.0 |
-| [nod](https://github.com/encounter/nod) | 2.0.0-alpha.9 | Apache 2.0 or MIT |
-| [.NET runtime](https://github.com/dotnet/runtime) | 8.0.32 | MIT |
-| [Python](https://www.python.org/) | 3.14.4 | PSF |
+| This project's own changes to them (`source/`) | this repository | GPLv3 |
+| [LLVM](https://github.com/llvm/llvm-project/releases/tag/llvmorg-19.1.7): clang and lld as WebAssembly | 19.1.7 | Apache 2.0 with LLVM exception |
+| [Emscripten](https://github.com/emscripten-core/emscripten) runtime in those | 7.0.5 | MIT |
+| [devkitPro](https://github.com/devkitPro): devkitA64's libraries, libnx, Switch portlibs | from the `devkitpro/devkita64` image | Each library's own |
+| [.NET runtime](https://github.com/dotnet/runtime) as WebAssembly | 9.0.5 | MIT |
+| [YamlDotNet](https://github.com/aaubry/YamlDotNet) | 15.1.2 | MIT |
+
+`docs/install/lib/disc.js` follows KartPadNX's disc reader (GPLv3). `docs/install/lib/nro.js` follows
+[switch-tools](https://github.com/switchbrew/switch-tools) (ISC).
+
 No Nintendo code, data, artwork or music is included.

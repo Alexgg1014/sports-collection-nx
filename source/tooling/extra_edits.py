@@ -1021,3 +1021,55 @@ edit("switch/deko/device.cpp",
       "    char kept[256];\n    for (int i = 0; i < 3 && kartpad_heap_survivor(kept, sizeof(kept)); i++) dklog(\"heap: %s\", kept);\n"
       "    gpu_ts_log(n);\n"))
 print("heap pools, vertex questions and mixer set")
+
+# The Mii face and hair parts come from the console itself (tooling/mii/mii_parts.h), once, at the first start.
+for _name in ("mii_parts.c", "mii_parts.h", "mii_texture.c"):
+    (WS / "switch/src" / _name).write_bytes((Path(__file__).parent / "mii" / _name).read_bytes())
+edit("switch/CMakeLists.txt",
+     ("    src/runtime_host_switch.cpp\n", "    src/runtime_host_switch.cpp\n    src/mii_parts.c\n    src/mii_texture.c\n"),
+     ("add_library(kartpad_switch_shim STATIC ${SWITCH_SHIM_SOURCES})\n",
+      "set_source_files_properties(src/mii_parts.c PROPERTIES INCLUDE_DIRECTORIES \"$ENV{DEVKITPRO}/portlibs/switch/include\")  # zlib.h\nadd_library(kartpad_switch_shim STATIC ${SWITCH_SHIM_SOURCES})\n"))
+edit("switch/src/runtime_host_switch.cpp",
+     ("#include \"runtime/disc_extractor.h\"\n", "extern \"C\" {\n#include \"mii_parts.h\"\n}\n#include \"runtime/disc_extractor.h\"\n"),
+     ("void EnsureMiiParts() {\n  std::error_code ec;\n  if (fs::is_regular_file(kFaceLib, ec)) return;\n",
+      """std::vector<unsigned char> ReadWhole(const char* path) {
+  std::ifstream in(path, std::ios::binary);
+  return std::vector<unsigned char>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+// System archive 0100000000000802 holds the Mii parts of every Switch. It is only read.
+bool MakeMiiPartsFromConsole() {
+  std::printf("\\nPreparing the Mii characters from this console. This happens once.\\n");
+  consoleUpdate(nullptr);
+  FsStorage storage;
+  if (R_FAILED(fsOpenDataStorageByDataId(&storage, 0x0100000000000802ULL, NcmStorageId_BuiltInSystem))) return false;
+  if (R_FAILED(romfsMountFromStorage(storage, 0, "mii"))) {
+    fsStorageClose(&storage);
+    return false;
+  }
+  const std::vector<unsigned char> shape = ReadWhole("mii:/ShapeMid.dat"), texture = ReadWhole("mii:/NXTextureMidSRGB.dat");
+  romfsUnmount("mii");
+  size_t size = 0;
+  unsigned char* made = mii_parts_make(shape.data(), shape.size(), texture.data(), texture.size(), &size);
+  if (!made) return false;
+  std::error_code ec;
+  fs::create_directories(fs::path(kFaceLib).parent_path(), ec);
+  const std::string part = std::string(kFaceLib) + ".new";
+  std::ofstream out(part, std::ios::binary | std::ios::trunc);
+  out.write(reinterpret_cast<const char*>(made), static_cast<std::streamsize>(size));
+  out.close();
+  std::free(made);
+  if (!out) return false;
+  fs::rename(part, kFaceLib, ec);
+  std::printf(ec ? "The Mii parts could not be written.\\n" : "Mii parts ready, %zu bytes.\\n", size);
+  return !ec;
+}
+
+void EnsureMiiParts() {
+  std::error_code ec;
+  if (fs::is_regular_file(kFaceLib, ec)) return;
+  if (MakeMiiPartsFromConsole()) return;
+"""),
+     ("#include <cstdio>\n", "#include <cstdio>\n#include <cstdlib>\n"),
+     ("      \"\\nMii parts not found (%s).\\n\"\n", "      \"\\nThis console's Mii parts could not be read, and there is no %s.\\n\"\n"))
+print("Mii parts from the console")
