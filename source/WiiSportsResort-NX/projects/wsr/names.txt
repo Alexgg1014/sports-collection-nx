@@ -1,0 +1,4 @@
+# Hand-identified functions: "hexaddr name" (rekey.py). From ResortCompiled PAL hand mappings via pal_to_pack.py.
+80039bc0 GX::SetVtxDescv
+8003a3e0 GX::SetVtxAttrFmtv
+8003bb20 GX::SetCoPlanar

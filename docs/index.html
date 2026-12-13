@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Wii Sports and Wii Sports Resort as native Switch homebrew, built from your own disc.">
+<title>Sports Collection NX</title>
+<link rel="icon" href="install/icon.jpg">
+<link rel="stylesheet" href="install/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="install/icon.jpg" alt="" width="72" height="72">
+    <div>
+      <h1>Sports Collection NX</h1>
+      <p>Wii Sports and Wii Sports Resort as native Switch homebrew, with one launcher for both.</p>
+    </div>
+  </header>
+  <section>
+    <p>The games' code is translated to C++ and compiled for the Switch, so this is not an emulator. Everything is made on your
+      PC from your own disc.</p>
+    <p><a class="button" href="install/">Open the web installer</a></p>
+
+    <h2>Known issues</h2>
+    <ul>
+      <li><b>Speed depends on clock speed.</b> The games run smoothly at docked clock speeds, not at stock speeds. They raise the
+        clocks while they run, which uses more battery and makes more heat.</li>
+      <li><b>Mii avatars can look corrupted.</b> This is flagged and will be fixed later, not in this version.</li>
+      <li>The first visit to a sport can stutter while its shaders are prepared.</li>
+      <li>Wii Sports: golf motion is not finished.</li>
+    </ul>
+
+    <h2>Controls</h2>
+    <div class="scroll"><table>
+      <tr><th scope="col">You want</th><th scope="col">Do this</th></tr>
+      <tr><td>Play with one Joy-Con</td><td>Press a button on it</td></tr>
+      <tr><td>Remote and Nunchuk for one player</td><td>Press a button on the opposite Joy-Con</td></tr>
+      <tr><td>Add another player</td><td>Hold SL + SR on that Joy-Con</td></tr>
+      <tr><td>Re-center the pointer</td><td>Click the stick</td></tr>
+    </table></div>
+
+    <h2>Who made it</h2>
+    <p><b>Alex</b> is the original author of both ports. <b>youla</b> is the author of this version. It stands on WiiCompiled
+      (patchzyy), ResortCompiled (redluigi323), KartPadNX (KawaiiBunga) and Aurora (Luke Street).</p>
+
+    <h2>Port another Wii game</h2>
+    <p>The repository has the whole method, the mistakes and the tools:
+      <a id="guide" href="PORTING-A-WII-GAME.md">Porting a Wii game to the Switch</a>.</p>
+    <p class="note">This is an unofficial fan project, not connected to or approved by Nintendo. This site has no game code or game data.</p>
+  </section>
+</main>
+<script>
+  // GitHub shows the guide better than a plain text file.
+  const owner = location.hostname.split(".")[0], repo = location.pathname.split("/")[1];
+  if (location.hostname.endsWith(".github.io") && repo)
+    document.getElementById("guide").href = `https://github.com/${owner}/${repo}/blob/main/docs/PORTING-A-WII-GAME.md`;
+</script>
+</body>
+</html>

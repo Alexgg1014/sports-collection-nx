@@ -1,0 +1,18 @@
+mkw_addr,new_addr,how,note
+0x80004000,,text,unmapped as in Resort: only a range check uses it
+0x8003CB60,0x80027B90,func~0.84,DrawStrategyImpl::SetupGP by name; same code as Resort's
+0x8003CC64,0x80027CB8,inside-func,SetupGP +0x128
+0x8003CC68,0x80027CBC,inside-func,SetupGP +0x12C
+0x8003CCD8,0x80027D6C,inside-func,SetupGP +0x1DC
+0x8003CCDC,0x80027D70,inside-func,SetupGP +0x1E0
+0x8003CCE0,0x80027D74,inside-func,SetupGP +0x1E4
+0x80064FD0,0x800779D0,func~1.00,post_rekey.py already names this address
+0x800A49C0,0x80053390,func~0.77,SoundThreadFunc by name
+0x800A4AF0,0x80053520,func~0.77,SoundThread::FrameProcess by name
+0x8015DF4C,0x80158E00,func~0.63,DVD::ConvertPathToEntrynum by name
+0x802A40E9,0x803D06B1,bss(offset+0x129),only used by the 30 fps lock which stays off
+0x80384320,0x8044B8A0,bss,EGG heap list: 7 aligned references
+0x80384330,0x8044B8B0,bss,EGG heap root mutex: 14 aligned references
+0x80429454,,other,only used by the 30 fps lock
+0x809BD730,,other,
+0x8038796C,0x804FA0FC,data,__GXData pointer (r2): 17 aligned references

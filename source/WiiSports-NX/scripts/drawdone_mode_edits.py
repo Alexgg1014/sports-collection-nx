@@ -1,0 +1,6 @@
+"""GX__DrawDone wait mode switchable while playing (+ and - together, wsports_wiimote.cpp).
+
+run65: the game thread waited ~40 % of the time for the GX HLE thread, two full drains a frame.
+"""
+
+EDITS = [('extern "C" void GX__DrawDone_800fdb00() {\n', '// Wii Sports: the DrawDone wait mode can change while playing (+ and - together, wsports_wiimote.cpp).\n// 0 waits as before, 1 defers the wait to the frame\'s present (gxh_drawdone_defer), 2 does not wait\n// (gx_hle_drawdone_wait 0). The game thread spent ~40 % of its time in these waits (run65).\nextern "C" int WsportsDrawDoneMode() __attribute__((weak));\nextern "C" void GX__DrawDone_800fdb00() {\n'), ('    static const int hleWait = kartpad_opt ? kartpad_opt("gx_hle_drawdone_wait", 1) : 1;\n    static const int defer = kartpad_opt ? kartpad_opt("gxh_drawdone_defer", 0) : 0;\n', '    static const int optWait = kartpad_opt ? kartpad_opt("gx_hle_drawdone_wait", 1) : 1;\n    static const int optDefer = kartpad_opt ? kartpad_opt("gxh_drawdone_defer", 0) : 0;\n    const int mode = WsportsDrawDoneMode ? WsportsDrawDoneMode() : -1;\n    const int hleWait = mode < 0 ? optWait : (mode == 2 ? 0 : 1);\n    const int defer = mode < 0 ? optDefer : (mode == 1 ? 1 : 0);\n')]

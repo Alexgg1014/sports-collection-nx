@@ -1,0 +1,18 @@
+# Made from your own disc or downloaded: never commit or publish
+/build/
+/work/
+/out/
+/source/*/work/
+/source/*/external
+/source/*/runtime/
+*.nro
+*.elf
+*.dol
+*.iso
+*.wbfs
+*.rvz
+*.dat
+*.arc
+__pycache__/
+/pack/
+/dist/

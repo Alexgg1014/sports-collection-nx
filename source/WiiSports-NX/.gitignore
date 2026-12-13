@@ -1,0 +1,15 @@
+# Third-party checkouts and toolchains, recreated by scripts/setup.sh
+external/
+tools/
+# Game data and anything derived from it: never commit or publish
+work/
+out/
+disc/
+# Local paths to the user's own disc images
+config.env
+*.dol
+*.rvz
+*.iso
+*.wbfs
+__pycache__/
+out-switch/
