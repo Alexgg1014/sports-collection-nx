@@ -3,7 +3,7 @@
 *Wii Sports* and *Wii Sports Resort* as native Nintendo Switch homebrew, with one launcher for both. Made through static
 recompilation: the games' code is translated to C++ and compiled for the Switch. It is not an emulator.
 
-**[Open the web installer](https://OWNER.github.io/sports-collection-nx/install/)**
+**[Open the web installer](https://youlax.github.io/sports-collection-nx/install/)**
 
 > [!IMPORTANT]
 > This repository has no game code, game data or finished NROs. The installer makes them on your PC from your own disc.
