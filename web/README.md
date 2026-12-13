@@ -62,6 +62,13 @@ The translator writes Windows line ends, as on a PC: file sizes decide how funct
 differently arranged code. All its output was compared with the PC build's: every file is the same, apart from the folder names
 in `data_sections_init_blobs.S`.
 
+## Checked against the PC build
+
+On 2026-12-13 the page's two games were compared with the PC build from the same sources. Code, read-only data and data are
+the same byte for byte, except for the linker's build ID, which is stored twice. The title block and the files are the same
+too. For that the kits must keep the PC's compile flags, debug ones included: without `-g` clang arranges some functions
+differently. The linker drops the debug data itself. One run took 12 minutes with 6 compilers side by side.
+
 ## For another game
 
 Change `GAMES`, `DISC` and `targets()` in `docs/install/lib/build.js`, and the list at the top of `make_kit.py`.
