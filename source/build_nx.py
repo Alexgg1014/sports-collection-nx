@@ -377,15 +377,36 @@ def translate(g, run, ws, logs):
     print("TRANSLATE_OK", re.search(r"set\(MKW_BASE_FUNCTION_COUNT (\d+)\)", text)[0])
 
 
+def deko_seeds(g, run, ws):
+    """Shaders and pipelines this game used on consoles (<game>/deko), shipped in the NRO's RomFS.
+
+    dksh_extra.bin is a console's Cache/deko/dksh_local.bin: it is merged into the toolkit's shader seed, so a
+    sport's first visit no longer compiles about a second per shader on the console. initial_pipeline_cache.db
+    (deko-training.py pack-pipelines of a console's pipeline_cache_deko.db) is prewarmed at boot. Neither
+    holds game code or data: they are the renderer's own shaders and pipeline states."""
+    mine, out = g["root"] / "deko", B / f"deko-{g['project']}"
+    args = []
+    seed = ws / "private/deko-training/initial_dksh_cache.bin"
+    if (mine / "dksh_extra.bin").exists() and seed.exists():
+        out.mkdir(parents=True, exist_ok=True)
+        run.python("deko-training.py", "pack-dksh", out / "initial_dksh_cache.bin", seed, mine / "dksh_extra.bin",
+                   progress=lambda line: None, quiet=True)
+        args.append(f"-DKARTPAD_DEKO_SEED={(out / 'initial_dksh_cache.bin').as_posix()}")
+    if (mine / "initial_pipeline_cache.db").exists() and (mine / "initial_pipeline_cache.id").exists():
+        args.append(f"-DKARTPAD_PIPELINE_SEED={(mine / 'initial_pipeline_cache.db').as_posix()}")
+    return args
+
+
 def configure(g, run, ws, logs):
     with open(logs / "configure.log", "w", encoding="utf8") as fh:
         aio.LOG = fh
         run.python("integrate-deko.py", progress=lambda line: None, quiet=True)
+        seeds = deko_seeds(g, run, ws)
         aio.PROFILES["base"].update(app=g["app"], nro=g["nro"])
         aio.pgo_name = lambda ws, profile: None  # the toolkit's profiles are Mario Kart's
         cmd = aio.cmake_configure_cmd(run, "base", ws / "build/switch-fullapp", ws / "private/self-build/translation")
         # Line tables in the ELF only: a profile recorded on the console can then also drive the compiler (PGO).
-        cmd = list(cmd) + ["-DKARTPAD_PROFILE_LINES=ON"]
+        cmd = list(cmd) + ["-DKARTPAD_PROFILE_LINES=ON", *seeds]
         run.run(cmd, progress=lambda line: None, quiet=True)
         aio.LOG = None
     print("CONFIGURE_OK")
