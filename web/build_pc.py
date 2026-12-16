@@ -250,6 +250,8 @@ def sd_folder(out, assets):
     switch = out / "switch"
     switch.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(BUILD / "wiisports-launcher.nro", switch / "wiisports-launcher.nro")
+    (switch / "wiisports-launcher").mkdir(exist_ok=True)
+    shutil.copyfile(TOP / "docs/install/version.json", switch / "wiisports-launcher/version.json")  # launcher/src/update.c
     disc = WORK / "disc"
     files = [(p, p.relative_to(disc / "files").as_posix()) for p in (disc / "files").rglob("*") if p.is_file()]
     for game in GAMES:
