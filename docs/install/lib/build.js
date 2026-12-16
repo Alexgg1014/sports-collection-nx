@@ -120,6 +120,10 @@ export async function build({ disc, cover, output, size = compilers(), report = 
       await Promise.all(rest);
     })()]);
     await output.add("switch/wiisports-launcher.nro", launcher.length, launcher);
+    // The version built here: the launcher compares it with the page's own (launcher/src/update.c).
+    const version = await fetch(new URL("../version.json", import.meta.url), { cache: "no-store" })
+      .then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => b && new Uint8Array(b), () => null);
+    if (version) await output.add("switch/wiisports-launcher/version.json", version.length, version);
     return output.end();
 
     // Returns as soon as the translator is done; `rest` is the compiling and linking.

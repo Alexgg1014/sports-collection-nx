@@ -12,6 +12,13 @@ Code that is not from the games is compiled beforehand and comes with the page a
 Nothing made from a game may be in them. `make_kit.py` leaves such files out by name, then searches the result for pieces of
 the executable, and stops if it finds one.
 
+## Versions
+
+`docs/install/version.json` is the collection's version. The installer copies it next to the launcher, and the launcher
+compares it with the page's own copy at every start (`launcher/src/update.c`): when the page has a newer one, it says to
+build again. Raise it with every change players should rebuild for. Nothing is downloaded on the console: the games are
+made from each player's disc.
+
 ## Remaking `docs/install/engine`
 
 You need a work tree that has built both games: run `python web/build_pc.py <disc image> <folder>` once. Then:
