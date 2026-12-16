@@ -111,7 +111,7 @@ Press + or - to play. SL and SR are not needed.
 
 | You want | Do this |
 |---|---|
-| Open the players menu again | Press a stick and hold + or - for 1.5 s |
+| Open the players menu again | Pause with +, then click a stick within 4 s (or press a stick and hold + or - for 1.5 s) |
 | Remote and Nunchuk for one player | In the menu: left or right on the opposite Joy-Con |
 | Another player with one Joy-Con | In the menu: press a button on that Joy-Con |
 | Other buttons | In the menu: Controls |

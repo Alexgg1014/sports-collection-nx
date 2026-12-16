@@ -297,6 +297,8 @@ struct Channel {
   HidNpadIdType npad = HidNpadIdType_No1;
   u64 stickPressStart = 0;
   bool stickPressUsed = false;
+  u64 prevHeld = 0;
+  u64 menuHintUntil = 0;  // + pressed (the game's pause): a stick click opens the players menu
   u64 punchTick = 0;
   u64 lastSampling = 0;
   float posX = 0, posY = 0;
@@ -1108,7 +1110,7 @@ void ApplyPlayerMenu() {
   mutexLock(&g_menuLock);
   g_menuView.open = false;
   mutexUnlock(&g_menuLock);
-  SetToast(kChannels, "Stick + (+ or -) for 1.5 s: players menu");
+  SetToast(kChannels, "Pause, then click a stick: players menu");
   std::fprintf(stderr, "[wiimote] player menu closed: %d player(s)\n", MenuPlayers());
 }
 
@@ -1226,7 +1228,28 @@ void WatchAutoMenu(u64 now) {
 // Assigning controllers is a stick pressed together with + or - for 1.5 s, on whatever controller the
 // player holds (each Joy-Con has one of the two). A stick alone switched grips by accident in run61:
 // gripping a Joy-Con hard clicks its stick.
+//
+// From the pause screen it is shorter: the button that gives the game + (its pause) shows a hint for 4 s,
+// and a stick click in that time opens the menu. Asked for on Discord: nobody remembers a hold.
+void WatchPauseShortcut(Channel& c, u64 held, u64 now) {
+  const u64 down = held & ~c.prevHeld;
+  c.prevHeld = held;
+  constexpr u64 kSticks = HidNpadButton_StickL | HidNpadButton_StickR;
+  const u64 plus = g_buttons[c.remoteIsLeft ? kLeftSet : kRightSet][4];  // kWiiButtons[4] is +
+  if ((down & plus) && !(held & kSticks)) {
+    c.menuHintUntil = now + armNsToTicks(4'000'000'000);
+    SetToast(kChannels, "Click a stick: players menu");
+    return;
+  }
+  if ((down & kSticks) && !(held & plus) && c.menuHintUntil != 0 && now < c.menuHintUntil) {
+    c.menuHintUntil = 0;
+    std::fprintf(stderr, "[wiimote] players menu from the pause shortcut on npad %d\n", static_cast<int>(c.npad));
+    OpenPlayerMenu();
+  }
+}
+
 void WatchSelectorButton(Channel& c, u64 held, u64 now) {
+  WatchPauseShortcut(c, held, now);
   if (!(held & (HidNpadButton_StickL | HidNpadButton_StickR)) || !(held & (HidNpadButton_Plus | HidNpadButton_Minus))) {
     c.stickPressStart = 0;
     c.stickPressUsed = false;
