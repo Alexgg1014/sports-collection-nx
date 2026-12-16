@@ -8,8 +8,9 @@
 // conversion follows nezumiiruka (GPLv2+): a remote lying face up reads -1 g on the sensor's Z.
 // Every sign can be overridden in sdmc:/switch/wiisports/controls.cfg without rebuilding.
 //
-// Players: a menu on screen (OpenPlayerMenu) lists every controller and what it is. It opens at start
-// with two or more controllers, and with a stick pressed together with + or - for 1.5 s.
+// Players: a menu on screen (OpenPlayerMenu) lists every controller and what it is, and sets buttons and
+// pointer speed. It opens at start with two or more controllers, and with a stick pressed together with + or -
+// for 1.5 s.
 // Grip, before the menu: pressing a stick with + or - for 1.5 s flipped between a Joy-Con pair per player
 // (remote and Nunchuk) and one Joy-Con per player. The choice stays in sdmc:/switch/wiisports/grip.cfg.
 //   One Joy-Con: no applet, it will not take a lone Joy-Con. Joy-Cons are split here and the first
@@ -24,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -32,6 +34,7 @@
 #include "hle_stubs.h"
 #include "memory.h"
 #include "ppc_runtime.h"
+#include "wsports_menu.h"
 
 extern "C" int64_t WsportsMsSinceXfbPresent();
 extern "C" void WsportsDumpGuestThreads();
@@ -326,9 +329,20 @@ struct Slot {
 };
 Slot g_slots[] = {{HidNpadIdType_No1}, {HidNpadIdType_No2}, {HidNpadIdType_No3}, {HidNpadIdType_No4}, {HidNpadIdType_Handheld}};
 
+// A controller that moved to another channel keeps its sensor there: the players menu hands the
+// Joy-Cons around, and stopping the old handle froze the new player's pointer (gyro 0 on P2).
+bool SensorUsedElsewhere(const Channel& self, HidSixAxisSensorHandle h) {
+  for (const Channel& o : g_channels) {
+    if (&o == &self) continue;
+    if ((o.hasRemote && o.remote.type_value == h.type_value) || (o.hasNunchuk && o.nunchuk.type_value == h.type_value))
+      return true;
+  }
+  return false;
+}
+
 void StopSensors(Channel& c) {
-  if (c.hasRemote) hidStopSixAxisSensor(c.remote);
-  if (c.hasNunchuk) hidStopSixAxisSensor(c.nunchuk);
+  if (c.hasRemote && !SensorUsedElsewhere(c, c.remote)) hidStopSixAxisSensor(c.remote);
+  if (c.hasNunchuk && !SensorUsedElsewhere(c, c.nunchuk)) hidStopSixAxisSensor(c.nunchuk);
   c.hasRemote = c.hasNunchuk = false;
 }
 
@@ -671,25 +685,125 @@ void WatchModeButtons(Channel& c, u64 held) {
   c.captureHeld = both;
 }
 
-// Player menu: who plays and with what, picked on screen, without SL + SR (many Joy-Cons have worn
-// ones). Every controller presses a button to appear in the list; left or right on it changes what it
-// is: a player, the Nunchuk of a player who holds the opposite Joy-Con, or not playing. + or - on a
-// listed controller starts. It opens at start when two or more controllers are connected, and with a
-// stick pressed together with + or - for 1.5 s. The game gets no buttons while it is open.
+// The buttons each kind of controller gives the game, in two sets: a left Joy-Con as the remote, and every other
+// controller (a right Joy-Con, a Pro Controller, the console). The players menu changes them; buttons.cfg keeps them.
+struct WiiButton {
+  const char* name;
+  uint32_t bit;
+};
+constexpr WiiButton kWiiButtons[] = {{"A", kBtnA}, {"B", kBtnB}, {"1", kBtn1}, {"2", kBtn2},
+                                     {"+", kBtnPlus}, {"-", kBtnMinus}, {"C (Nunchuk)", kBtnC}, {"Z (Nunchuk)", kBtnZ}};
+constexpr int kWiiButtonCount = 8;
+constexpr int kLeftSet = 0, kRightSet = 1;
+constexpr u64 kDefaultButtons[2][kWiiButtonCount] = {
+    {HidNpadButton_Right, HidNpadButton_ZL, HidNpadButton_Up, HidNpadButton_Left, HidNpadButton_Minus,
+     HidNpadButton_AnySL, HidNpadButton_R, HidNpadButton_ZR},
+    {HidNpadButton_A, HidNpadButton_ZR, HidNpadButton_X, HidNpadButton_Y, HidNpadButton_Plus,
+     HidNpadButton_B | HidNpadButton_Minus, HidNpadButton_L, HidNpadButton_ZL}};
+u64 g_buttons[2][kWiiButtonCount];
+constexpr const char* kButtonsPath = "sdmc:/switch/wiisports/buttons.cfg";
+constexpr const char* kSetNames[2] = {"left", "right"};
+
+void LoadButtons() {
+  std::memcpy(g_buttons, kDefaultButtons, sizeof(g_buttons));
+  std::FILE* f = std::fopen(kButtonsPath, "r");
+  if (!f) return;
+  char set[16], button[16];
+  unsigned long long mask = 0;
+  while (std::fscanf(f, "%15s %15s %llx", set, button, &mask) == 3) {
+    const int s = !std::strcmp(set, "left") ? kLeftSet : !std::strcmp(set, "right") ? kRightSet : -1;
+    for (int i = 0; s >= 0 && mask != 0 && i < kWiiButtonCount; ++i) {
+      char key[16];
+      std::snprintf(key, sizeof(key), "%.1s", kWiiButtons[i].name);
+      if (!std::strcmp(key, button)) g_buttons[s][i] = mask;
+    }
+  }
+  std::fclose(f);
+}
+
+void SaveButtons() {
+  std::FILE* f = std::fopen(kButtonsPath, "w");
+  if (!f) return;
+  for (int s = 0; s < 2; ++s)
+    for (int i = 0; i < kWiiButtonCount; ++i)
+      std::fprintf(f, "%s %.1s 0x%llx\n", kSetNames[s], kWiiButtons[i].name, static_cast<unsigned long long>(g_buttons[s][i]));
+  std::fclose(f);
+}
+
+const char* HidButtonName(u64 mask) {
+  if (mask == (HidNpadButton_B | HidNpadButton_Minus)) return "B or -";
+  if (mask == HidNpadButton_AnySL || mask == HidNpadButton_LeftSL || mask == HidNpadButton_RightSL) return "SL";
+  if (mask == HidNpadButton_AnySR || mask == HidNpadButton_LeftSR || mask == HidNpadButton_RightSR) return "SR";
+  static const std::pair<u64, const char*> kNames[] = {
+      {HidNpadButton_A, "A"}, {HidNpadButton_B, "B"}, {HidNpadButton_X, "X"}, {HidNpadButton_Y, "Y"},
+      {HidNpadButton_StickL, "Stick click"}, {HidNpadButton_StickR, "Stick click"}, {HidNpadButton_L, "L"},
+      {HidNpadButton_R, "R"}, {HidNpadButton_ZL, "ZL"}, {HidNpadButton_ZR, "ZR"}, {HidNpadButton_Plus, "+"},
+      {HidNpadButton_Minus, "-"}, {HidNpadButton_Left, "Left"}, {HidNpadButton_Up, "Up"},
+      {HidNpadButton_Right, "Right"}, {HidNpadButton_Down, "Down"}};
+  for (const auto& [bit, name] : kNames)
+    if (mask & bit) return name;
+  return "(none)";
+}
+
+// controls.cfg is the player's own file: only the line for this key changes.
+void SaveControlValue(const char* key, float value) {
+  constexpr const char* kPath = "sdmc:/switch/wiisports/controls.cfg";
+  std::vector<std::string> lines;
+  if (std::FILE* f = std::fopen(kPath, "r")) {
+    char line[256];
+    while (std::fgets(line, sizeof(line), f)) {
+      char first[32] = "";
+      if (std::sscanf(line, "%31s", first) == 1 && !std::strcmp(first, key)) continue;
+      lines.emplace_back(line);
+      if (lines.back().empty() || lines.back().back() != '\n') lines.back() += '\n';
+    }
+    std::fclose(f);
+  }
+  char line[64];
+  std::snprintf(line, sizeof(line), "%s %.1f\n", key, value);
+  lines.emplace_back(line);
+  std::FILE* f = std::fopen(kPath, "w");
+  if (!f) return;
+  for (const std::string& l : lines) std::fputs(l.c_str(), f);
+  std::fclose(f);
+}
+
+// Players menu (drawn by wsports_menu_ui.cpp): who plays and with what, picked on screen without SL + SR (many
+// Joy-Cons have worn ones), the buttons each kind of controller gives the game, the pointer's speed, and whether a
+// newer version is out. Every controller presses a button to appear in the list. It opens at start when two or
+// more controllers are connected, and with a stick pressed together with + or - for 1.5 s. The game gets no
+// buttons while it is open.
+//   Players: left / right changes what a controller is: a player, or the Nunchuk of a player who holds the
+//            opposite Joy-Con. X (down on a left Joy-Con) takes it off the list until it presses a button again.
+//   Controls: up / down picks a row, left / right changes a value, A or a stick click asks for a new button.
+//   Updates: A or a stick click looks for a newer version.
+// L / ZL and R / ZR change the tab; + or - plays.
 struct MenuEntry {
   Slot* slot = nullptr;
   int side = 0;   // LoneSide: 1 left Joy-Con, 2 right Joy-Con, 0 anything else
-  int role = -1;  // kPlayer, kNotPlaying, or k >= 0: the Nunchuk of entry k
+  int role = -1;  // kPlayer, or k >= 0: the Nunchuk of entry k
+  int kind = kWsportsOther;
+  uint32_t body = 0, buttons = 0;
 };
-constexpr int kPlayer = -1, kNotPlaying = -2;
-constexpr int kMenuEntries = 5, kMenuLines = 12;
+constexpr int kPlayer = -1;
+constexpr int kMenuEntries = kWsportsMenuEntries;
+constexpr size_t kSlotCount = sizeof(g_slots) / sizeof(g_slots[0]);
 std::atomic<bool> g_menuOpen{false};
 std::array<MenuEntry, kMenuEntries> g_menu;
 int g_menuCount = 0, g_menuActive = -1;
+int g_menuTab = kWsportsTabPlayers, g_menuFocus = 0;
+int g_menuCapture = -1;  // the Controls row waiting for its new button
+u64 g_menuCaptureUntil = 0;
+bool g_menuRemoved[kSlotCount] = {};
 u64 g_menuLastStep = 0;
-Mutex g_menuLock;  // the lines are drawn on the GX thread
-char g_menuLines[kMenuLines][64];
-int g_menuLineCount = 0;
+Mutex g_menuLock;  // the view is drawn on the GX thread
+WsportsMenuView g_menuView;
+u64 g_autoMenuUntil = 0, g_autoMenuChecked = 0;
+
+// Controls tab rows: the Wii buttons, then the pointer's speed both ways, then defaults.
+constexpr int kRowSpeedX = kWiiButtonCount, kRowSpeedY = kWiiButtonCount + 1, kRowDefaults = kWiiButtonCount + 2;
+constexpr int kControlRows = kWiiButtonCount + 3;
+constexpr float kDefaultYaw = 35.0f, kDefaultPitch = 25.0f;
 
 // Controllers, not npads: a Joy-Con pair counts two. The console's own Joy-Cons count one.
 int CountControllers() {
@@ -703,10 +817,40 @@ int CountControllers() {
   return n;
 }
 
+int MenuKind(const Slot& s, int side) {
+  if (s.npad == HidNpadIdType_Handheld) return kWsportsHandheld;
+  if (padGetStyleSet(&s.pad) & HidNpadStyleTag_NpadFullKey) return kWsportsPro;
+  return side == 1 ? kWsportsLeftJoyCon : side == 2 ? kWsportsRightJoyCon : kWsportsOther;
+}
+
 const char* MenuName(const MenuEntry& e) {
-  if (e.slot->npad == HidNpadIdType_Handheld) return "Console (handheld)";
-  if (padGetStyleSet(&e.slot->pad) & HidNpadStyleTag_NpadFullKey) return "Pro Controller";
-  return e.side == 1 ? "Left Joy-Con" : e.side == 2 ? "Right Joy-Con" : "Controller";
+  switch (e.kind) {
+    case kWsportsHandheld: return "Console (handheld)";
+    case kWsportsPro: return "Pro Controller";
+    case kWsportsLeftJoyCon: return "Left Joy-Con";
+    case kWsportsRightJoyCon: return "Right Joy-Con";
+    default: return "Controller";
+  }
+}
+
+// The colours the controller reports, so the menu draws it as it looks.
+void ReadColours(MenuEntry& e) {
+  HidNpadControllerColor left{}, right{}, single{};
+  if (e.kind != kWsportsPro && R_SUCCEEDED(hidGetNpadControllerColorSplit(e.slot->npad, &left, &right))) {
+    const HidNpadControllerColor& mine = e.kind == kWsportsRightJoyCon ? right : left;
+    if (e.kind == kWsportsHandheld) {
+      e.body = left.main;
+      e.buttons = right.main;
+    } else {
+      e.body = mine.main;
+      e.buttons = mine.sub;
+    }
+    if (e.body != 0) return;
+  }
+  if (R_SUCCEEDED(hidGetNpadControllerColorSingle(e.slot->npad, &single))) {
+    e.body = single.main;
+    e.buttons = single.sub;
+  }
 }
 
 int MenuPlayers() {
@@ -720,31 +864,6 @@ int MenuPlayerNumber(int entry) {
   int n = 0;
   for (int i = 0; i <= entry; ++i) n += g_menu[i].role == kPlayer;
   return n;
-}
-
-void RebuildMenuLines() {
-  char lines[kMenuLines][64];
-  int count = 0;
-  const auto add = [&](const char* text) {
-    if (count < kMenuLines) std::snprintf(lines[count++], 64, "%s", text);
-  };
-  add("Players: press a button on each controller");
-  if (g_menuCount == 0) add("   (no controller yet)");
-  for (int i = 0; i < g_menuCount; ++i) {
-    const MenuEntry& e = g_menu[i];
-    const char* mark = i == g_menuActive ? ">" : " ";
-    char line[64];
-    if (e.role == kPlayer) std::snprintf(line, sizeof(line), "%s P%d: %s", mark, MenuPlayerNumber(i), MenuName(e));
-    else if (e.role == kNotPlaying) std::snprintf(line, sizeof(line), "%s     %s: not playing", mark, MenuName(e));
-    else std::snprintf(line, sizeof(line), "%s     %s: Nunchuk for P%d", mark, MenuName(e), MenuPlayerNumber(e.role));
-    add(line);
-  }
-  add("Left / right on a controller: change what it is");
-  add(MenuPlayers() > 0 ? "+ or -: play" : "+ or -: play (needs a player)");
-  mutexLock(&g_menuLock);
-  std::memcpy(g_menuLines, lines, sizeof(lines));
-  g_menuLineCount = count;
-  mutexUnlock(&g_menuLock);
 }
 
 int MenuIndexOf(const Slot* s) {
@@ -763,11 +882,10 @@ void RemoveMenuEntry(int index) {
   if (g_menuActive >= g_menuCount) g_menuActive = g_menuCount - 1;
 }
 
-// A player, then the Nunchuk of each player it can complete (the opposite Joy-Con, nobody's Nunchuk
-// yet), then not playing.
-void CycleMenuRole(int index, int direction) {
-  MenuEntry& e = g_menu[index];
-  int options[kMenuEntries + 2];
+// What entry `index` can be: a player, then the Nunchuk of each player it can complete (the opposite Joy-Con,
+// nobody's Nunchuk yet).
+int MenuOptions(int index, int* options) {
+  const MenuEntry& e = g_menu[index];
   int count = 0;
   options[count++] = kPlayer;
   for (int j = 0; j < g_menuCount; ++j) {
@@ -777,18 +895,170 @@ void CycleMenuRole(int index, int direction) {
     for (int k = 0; k < g_menuCount; ++k) taken = taken || (k != index && g_menu[k].role == j);
     if (!taken) options[count++] = j;
   }
-  options[count++] = kNotPlaying;
+  return count;
+}
+
+void CycleMenuRole(int index, int direction) {
+  MenuEntry& e = g_menu[index];
+  int options[kMenuEntries + 1];
+  const int count = MenuOptions(index, options);
   int at = 0;
   while (at < count && options[at] != e.role) ++at;
-  at = ((at < count ? at : 0) + direction + count) % count;
-  if (options[at] == kPlayer && e.role != kPlayer && MenuPlayers() >= static_cast<int>(kChannels)) {
-    at = (at + direction + count) % count;  // four players already
+  if (at == count) at = 0;
+  for (int tries = 0; tries < count; ++tries) {
+    at = (at + direction + count) % count;
+    if (options[at] != kPlayer || e.role == kPlayer || MenuPlayers() < static_cast<int>(kChannels)) break;
   }
+  if (options[at] == kPlayer && e.role != kPlayer && MenuPlayers() >= static_cast<int>(kChannels)) return;  // four already
   if (e.role == kPlayer && options[at] != kPlayer) {
     for (int k = 0; k < g_menuCount; ++k)
       if (g_menu[k].role == index) g_menu[k].role = kPlayer;  // its Nunchuk becomes a player of its own
   }
   e.role = options[at];
+}
+
+int MenuButtonSet() {
+  return g_menuActive >= 0 && g_menu[g_menuActive].kind == kWsportsLeftJoyCon ? kLeftSet : kRightSet;
+}
+
+int SpeedPercent(float degrees, float standard) { return static_cast<int>(std::lround(standard * 100.0f / degrees)); }
+
+void AdjustSpeed(bool sideways, int direction) {
+  float& degrees = sideways ? g_settings.pointerYaw : g_settings.pointerPitch;
+  const float standard = sideways ? kDefaultYaw : kDefaultPitch;
+  const int percent = std::clamp(SpeedPercent(degrees, standard) / 10 * 10 + direction * 10, 30, 300);
+  degrees = standard * 100.0f / percent;
+  SaveControlValue(sideways ? "pointer_yaw" : "pointer_pitch", degrees);
+}
+
+// The button just pressed becomes the focused Wii button. A Wii button that had it gets this one's old button.
+void CaptureButton(u64 down) {
+  const int set = MenuButtonSet(), row = g_menuCapture;
+  const u64 mask = down & (~down + 1);  // one button
+  const u64 old = g_buttons[set][row];
+  for (int i = 0; i < kWiiButtonCount; ++i) {
+    if (i == row || !(g_buttons[set][i] & mask)) continue;
+    g_buttons[set][i] &= ~mask;
+    if (g_buttons[set][i] == 0) g_buttons[set][i] = old;
+  }
+  g_buttons[set][row] = mask;
+  g_menuCapture = -1;
+  SaveButtons();
+  std::fprintf(stderr, "[wiimote] menu: %s set, Wii %s is 0x%llx\n", kSetNames[set], kWiiButtons[row].name,
+               static_cast<unsigned long long>(mask));
+}
+
+void ControlsInput(int direction, int vertical, bool action) {
+  if (vertical) g_menuFocus = (g_menuFocus + vertical + kControlRows) % kControlRows;
+  if (g_menuFocus == kRowSpeedX || g_menuFocus == kRowSpeedY) {
+    if (direction) AdjustSpeed(g_menuFocus == kRowSpeedX, direction);
+  } else if (g_menuFocus == kRowDefaults) {
+    if (action) {
+      const int set = MenuButtonSet();
+      std::memcpy(g_buttons[set], kDefaultButtons[set], sizeof(g_buttons[set]));
+      SaveButtons();
+      if (g_settings.pointerYaw != kDefaultYaw) SaveControlValue("pointer_yaw", g_settings.pointerYaw = kDefaultYaw);
+      if (g_settings.pointerPitch != kDefaultPitch) SaveControlValue("pointer_pitch", g_settings.pointerPitch = kDefaultPitch);
+    }
+  } else if (action) {
+    g_menuCapture = g_menuFocus;
+    g_menuCaptureUntil = armGetSystemTick() + armNsToTicks(5'000'000'000);
+  }
+}
+
+void Row(WsportsMenuView& v, const char* label, const char* value, bool adjustable = false, bool action = false) {
+  if (v.rowCount >= kWsportsMenuRows) return;
+  WsportsMenuRow& r = v.rows[v.rowCount++];
+  std::snprintf(r.label, sizeof(r.label), "%s", label);
+  std::snprintf(r.value, sizeof(r.value), "%s", value);
+  r.adjustable = adjustable;
+  r.action = action;
+}
+
+void RebuildMenuView() {
+  WsportsMenuView v;
+  v.open = true;
+  v.tab = g_menuTab;
+  v.active = g_menuActive;
+  v.count = g_menuCount;
+  v.players = MenuPlayers();
+  for (int i = 0; i < g_menuCount; ++i) {
+    const MenuEntry& e = g_menu[i];
+    WsportsMenuEntry& out = v.entries[i];
+    out.kind = e.kind;
+    out.body = e.body;
+    out.buttons = e.buttons;
+    out.role = e.role;
+    out.player = e.role == kPlayer ? MenuPlayerNumber(i) : 0;
+  }
+  const bool left = g_menuActive >= 0 && g_menu[g_menuActive].kind == kWsportsLeftJoyCon;
+  const char* play = left ? "-: play" : "+: play";
+  const char* act = left ? "Stick click" : "A";
+  if (g_menuTab == kWsportsTabPlayers) {
+    std::snprintf(v.heading, sizeof(v.heading), "%s", "Press a button on each controller");
+    std::snprintf(v.help, sizeof(v.help), "Left/Right: what it is    %s: remove    L/R: tabs    %s",
+                  left ? "Down" : "X", v.players > 0 ? play : "+: play (needs a player)");
+  } else if (g_menuTab == kWsportsTabControls) {
+    const int set = MenuButtonSet();
+    std::snprintf(v.heading, sizeof(v.heading), "%s",
+                  set == kLeftSet ? "Buttons of a left Joy-Con" : "Buttons of a right Joy-Con, Pro Controller or the console");
+    for (int i = 0; i < kWiiButtonCount; ++i) {
+      char label[40];
+      std::snprintf(label, sizeof(label), "Wii %s", kWiiButtons[i].name);
+      Row(v, label, g_menuCapture == i ? "press a button..." : HidButtonName(g_buttons[set][i]), false, true);
+    }
+    char value[16];
+    std::snprintf(value, sizeof(value), "%d %%", SpeedPercent(g_settings.pointerYaw, kDefaultYaw));
+    Row(v, "Pointer speed, sideways", value, true);
+    std::snprintf(value, sizeof(value), "%d %%", SpeedPercent(g_settings.pointerPitch, kDefaultPitch));
+    Row(v, "Pointer speed, up and down", value, true);
+    Row(v, "Back to the standard buttons", "", false, true);
+    v.focus = g_menuFocus;
+    v.capturing = g_menuCapture >= 0;
+    if (v.capturing) std::snprintf(v.help, sizeof(v.help), "%s", "Press the new button on this controller");
+    else std::snprintf(v.help, sizeof(v.help), "Up/Down: pick    %s: change    Left/Right: adjust    L/R: tabs    %s", act, play);
+  } else {
+    char installed[32], newest[32], notes[160];
+    const int state = WsportsUpdateInfo(installed, newest, notes, sizeof(notes));
+    std::snprintf(v.heading, sizeof(v.heading), "%s", "Updates");
+    Row(v, "Installed", installed[0] ? installed : "unknown");
+    const char* status = state == kWsportsUpdateChecking ? "checking..."
+                         : state == kWsportsUpdateFailed ? "no connection"
+                         : newest[0]                     ? newest
+                                                         : "not checked yet";
+    Row(v, "Newest", status);
+    unsigned a[3] = {0}, b[3] = {0};
+    std::sscanf(newest, "%u.%u.%u", &a[0], &a[1], &a[2]);
+    std::sscanf(installed, "%u.%u.%u", &b[0], &b[1], &b[2]);
+    bool newer = false;
+    for (int i = 0; i < 3 && newest[0] && installed[0]; ++i)
+      if (a[i] != b[i]) {
+        newer = a[i] > b[i];
+        break;
+      }
+    if (state == kWsportsUpdateDone)
+      Row(v, newer ? "A new version is out" : "Up to date", newer ? "build it again with the installer" : "");
+    // What's new, a row a line, broken between words.
+    for (const char* rest = notes; *rest && v.rowCount < kWsportsMenuRows - 1;) {
+      size_t take = std::strlen(rest);
+      if (take > 39) {
+        take = 39;
+        while (take > 0 && rest[take] != ' ') --take;
+        if (take == 0) take = 39;
+      }
+      char part[40];
+      std::snprintf(part, sizeof(part), "%.*s", static_cast<int>(take), rest);
+      Row(v, rest == notes ? "What's new" : "", part);
+      rest += take;
+      while (*rest == ' ') ++rest;
+    }
+    Row(v, "Check for updates", "", false, true);
+    v.focus = v.rowCount - 1;
+    std::snprintf(v.help, sizeof(v.help), "%s: check now    L/R: tabs    %s", act, play);
+  }
+  mutexLock(&g_menuLock);
+  g_menuView = v;
+  mutexUnlock(&g_menuLock);
 }
 
 void OpenPlayerMenu() {
@@ -806,7 +1076,12 @@ void OpenPlayerMenu() {
   Settle();
   g_menuCount = 0;
   g_menuActive = -1;
-  RebuildMenuLines();
+  g_menuTab = kWsportsTabPlayers;
+  g_menuFocus = 0;
+  g_menuCapture = -1;
+  for (bool& removed : g_menuRemoved) removed = false;
+  g_autoMenuUntil = 0;
+  RebuildMenuView();
   g_menuOpen = true;
   std::fprintf(stderr, "[wiimote] player menu opened (%d controllers)\n", CountControllers());
 }
@@ -827,19 +1102,19 @@ void ApplyPlayerMenu() {
     std::fprintf(stderr, "[wiimote] menu: npad %d is the Nunchuk of npad %d: rc=0x%x\n", static_cast<int>(half.npad),
                  static_cast<int>(remote.npad), rc);
   }
-  for (Slot& s : g_slots) {
-    s.taken = false;
-    s.ignored = false;
+  for (size_t i = 0; i < kSlotCount; ++i) {
+    g_slots[i].taken = false;
+    g_slots[i].ignored = g_menuRemoved[i];  // taken off the list: pressing a button later does not join
   }
   for (Channel& c : g_channels) c.claimed = false;
-  for (int i = 0; i < g_menuCount; ++i) {
-    MenuEntry& e = g_menu[i];
-    if (e.role == kPlayer) ClaimChannel(*e.slot);
-    else if (e.role == kNotPlaying) e.slot->ignored = true;  // pressing a button later does not join
-  }
+  for (int i = 0; i < g_menuCount; ++i)
+    if (g_menu[i].role == kPlayer) ClaimChannel(*g_menu[i].slot);
   Settle();
   ++g_assignment;
   g_menuOpen = false;
+  mutexLock(&g_menuLock);
+  g_menuView.open = false;
+  mutexUnlock(&g_menuLock);
   SetToast(kChannels, "Stick + (+ or -) for 1.5 s: players menu");
   std::fprintf(stderr, "[wiimote] player menu closed: %d player(s)\n", MenuPlayers());
 }
@@ -856,19 +1131,25 @@ void MenuStep() {
     padUpdate(&s.pad);
   }
   if (now < g_settleUntil) return;  // Joy-Cons are still being split
-  bool changed = false, confirm = false;
+  bool confirm = false;
   for (int i = 0; i < g_menuCount;) {
     if (padIsConnected(&g_menu[i].slot->pad)) {
       ++i;
       continue;
     }
+    if (i == g_menuActive) g_menuCapture = -1;
     RemoveMenuEntry(i);
-    changed = true;
   }
+  if (g_menuCapture >= 0 && now > g_menuCaptureUntil) g_menuCapture = -1;
   constexpr u64 kConfirm = HidNpadButton_Plus | HidNpadButton_Minus;
   constexpr u64 kLeft = HidNpadButton_Left | HidNpadButton_StickLLeft | HidNpadButton_StickRLeft;
   constexpr u64 kRight = HidNpadButton_Right | HidNpadButton_StickLRight | HidNpadButton_StickRRight;
-  for (Slot& s : g_slots) {
+  constexpr u64 kUp = HidNpadButton_Up | HidNpadButton_StickLUp | HidNpadButton_StickRUp;
+  constexpr u64 kDown = HidNpadButton_Down | HidNpadButton_StickLDown | HidNpadButton_StickRDown;
+  constexpr u64 kAction = HidNpadButton_A | HidNpadButton_StickL | HidNpadButton_StickR;
+  constexpr u64 kPrevTab = HidNpadButton_L | HidNpadButton_ZL, kNextTab = HidNpadButton_R | HidNpadButton_ZR;
+  for (size_t si = 0; si < kSlotCount; ++si) {
+    Slot& s = g_slots[si];
     if (!padIsConnected(&s.pad)) continue;
     const u64 down = padGetButtonsDown(&s.pad);
     if (!down) continue;
@@ -876,24 +1157,77 @@ void MenuStep() {
     if (index < 0) {
       if (!(down & ~(kStickMoves | kConfirm)) || g_menuCount >= kMenuEntries) continue;
       MenuEntry& e = g_menu[g_menuCount];
+      e = MenuEntry{};
       e.slot = &s;
       e.side = LoneSide(s.pad);
-      e.role = MenuPlayers() < static_cast<int>(kChannels) ? kPlayer : kNotPlaying;
-      g_menuActive = g_menuCount++;
-      changed = true;
-      std::fprintf(stderr, "[wiimote] menu: npad %d listed (%s)\n", static_cast<int>(s.npad), MenuName(e));
+      e.kind = MenuKind(s, e.side);
+      e.role = kPlayer;
+      ReadColours(e);
+      if (MenuPlayers() >= static_cast<int>(kChannels)) {  // four players: it can only be a Nunchuk
+        int options[kMenuEntries + 1];
+        ++g_menuCount;
+        if (MenuOptions(g_menuCount - 1, options) < 2) {
+          --g_menuCount;
+          continue;
+        }
+        e.role = options[1];
+      } else {
+        ++g_menuCount;
+      }
+      g_menuActive = g_menuCount - 1;
+      g_menuRemoved[si] = false;
+      std::fprintf(stderr, "[wiimote] menu: npad %d listed (%s, colour 0x%08x)\n", static_cast<int>(s.npad), MenuName(e), e.body);
+      continue;
+    }
+    if (g_menuCapture >= 0) {  // only the controller being set up, and any button it has
+      if (index == g_menuActive && (down & ~kStickMoves)) CaptureButton(down & ~kStickMoves);
       continue;
     }
     g_menuActive = index;
-    changed = true;
-    if (down & kConfirm) confirm = true;
-    else if (down & (kLeft | kRight)) CycleMenuRole(index, (down & kRight) ? 1 : -1);
+    if (down & kConfirm) {
+      confirm = true;
+      continue;
+    }
+    if (down & (kPrevTab | kNextTab)) {
+      g_menuTab = (g_menuTab + ((down & kNextTab) ? 1 : kWsportsTabCount - 1)) % kWsportsTabCount;
+      g_menuFocus = 0;
+      continue;
+    }
+    const int direction = (down & kRight) ? 1 : (down & kLeft) ? -1 : 0;
+    const int vertical = (down & kDown) ? 1 : (down & kUp) ? -1 : 0;
+    const bool action = down & kAction;
+    if (g_menuTab == kWsportsTabPlayers) {
+      const bool left = g_menu[index].kind == kWsportsLeftJoyCon;
+      if ((down & HidNpadButton_X) || (left && (down & HidNpadButton_Down))) {
+        std::fprintf(stderr, "[wiimote] menu: npad %d taken off the list\n", static_cast<int>(s.npad));
+        g_menuRemoved[si] = true;
+        RemoveMenuEntry(index);
+      } else if (direction) {
+        CycleMenuRole(index, direction);
+      }
+    } else if (g_menuTab == kWsportsTabControls) {
+      ControlsInput(direction, vertical, action);
+    } else if (action) {
+      WsportsUpdateCheck();
+    }
   }
   if (confirm && MenuPlayers() > 0) {
     ApplyPlayerMenu();
     return;
   }
-  if (changed) RebuildMenuLines();
+  RebuildMenuView();
+}
+
+// At start the controllers may not be reported yet, so the count is looked at for a few seconds.
+void WatchAutoMenu(u64 now) {
+  if (g_autoMenuUntil == 0 || g_menuOpen) return;
+  if (now >= g_autoMenuUntil) {
+    g_autoMenuUntil = 0;
+    return;
+  }
+  if (g_autoMenuChecked != 0 && armTicksToNs(now - g_autoMenuChecked) < 250'000'000) return;
+  g_autoMenuChecked = now;
+  if (CountControllers() >= 2) OpenPlayerMenu();
 }
 
 // Assigning controllers is a stick pressed together with + or - for 1.5 s, on whatever controller the
@@ -939,24 +1273,10 @@ uint32_t MapButtons(const Channel& c, u64 held) {
   const auto map = [&](u64 mask, uint32_t button) {
     if (held & mask) out |= button;
   };
-  if (c.remoteIsLeft) {
-    map(HidNpadButton_Right, kBtnA);
-    map(HidNpadButton_ZL, kBtnB);
-    map(HidNpadButton_Up, kBtn1);
-    map(HidNpadButton_Left, kBtn2);
-    map(HidNpadButton_Minus, kBtnMinus);
-    map(HidNpadButton_AnySL, kBtnPlus);
-    map(HidNpadButton_R, kBtnC);
-    map(HidNpadButton_ZR, kBtnZ);
-  } else {
-    map(HidNpadButton_A, kBtnA);
-    map(HidNpadButton_ZR, kBtnB);
-    map(HidNpadButton_X, kBtn1);
-    map(HidNpadButton_Y, kBtn2);
-    map(HidNpadButton_Plus, kBtnPlus);
-    map(HidNpadButton_B | HidNpadButton_Minus, kBtnMinus);
-    map(HidNpadButton_L, kBtnC);
-    map(HidNpadButton_ZL, kBtnZ);
+  // The players menu's Controls tab sets these (g_buttons, buttons.cfg).
+  const u64* buttons = g_buttons[c.remoteIsLeft ? kLeftSet : kRightSet];
+  for (int i = 0; i < kWiiButtonCount; ++i) map(buttons[i], kWiiButtons[i].bit);
+  if (!c.remoteIsLeft) {
     if (c.style & (HidNpadStyleTag_NpadFullKey | HidNpadStyleTag_NpadHandheld | HidNpadStyleTag_NpadJoyDual)) {
       map(HidNpadButton_Up, kBtnUp);
       map(HidNpadButton_Down, kBtnDown);
@@ -1119,6 +1439,7 @@ void Step(uint32_t chan) {
   ++c.batch;
   c.count = 0;
 
+  if (chan == 0) WatchAutoMenu(now);
   if (g_menuOpen) {  // the player menu has every controller's input
     MenuStep();
     c.hold = 0;
@@ -1305,13 +1626,12 @@ extern "C" int WsportsToastLines(char (*lines)[64], int maxLines) {
 }
 
 // The player menu's lines while it is open, for the overlay; 0 when closed.
-extern "C" int WsportsMenuLines(char (*lines)[64], int maxLines) {
-  if (!g_menuOpen) return 0;
+extern "C" bool WsportsMenuSnapshot(WsportsMenuView* view) {
+  if (!g_menuOpen) return false;
   mutexLock(&g_menuLock);
-  const int count = std::min(g_menuLineCount, maxLines);
-  for (int i = 0; i < count; ++i) std::memcpy(lines[i], g_menuLines[i], sizeof(g_menuLines[i]));
+  *view = g_menuView;
   mutexUnlock(&g_menuLock);
-  return count;
+  return view->open;
 }
 
 // Diagnostics that do not depend on the guest thread being alive.
@@ -1487,6 +1807,7 @@ extern "C" bool WsportsProbe(uint32_t chan, uint32_t* type) {
     loaded = true;
     g_guestHostThread = threadGetCurHandle();
     LoadSettings();
+    LoadButtons();
     LoadGrip();
     LoadLeftAim();
     LoadScript();
@@ -1496,7 +1817,7 @@ extern "C" bool WsportsProbe(uint32_t chan, uint32_t* type) {
     hidSetNpadJoyHoldType(HidNpadJoyHoldType_Vertical);
     for (uint32_t i = 0; i < kChannels; ++i) g_channels[i].npad = NpadOf(i);
     if (g_grip == Grip::Single) EnterSingleGrip();
-    if (CountControllers() >= 2) OpenPlayerMenu();
+    g_autoMenuUntil = armGetSystemTick() + armNsToTicks(8'000'000'000);  // WatchAutoMenu
   }
   UpdateNunchukNeed();
   Step(chan);
