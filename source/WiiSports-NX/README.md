@@ -23,14 +23,7 @@ bash scripts/build_all.sh
 
 ## Switch controls
 
-Press a stick for 1.5 s to change the grip:
-
-| Grip | Each player uses | The game sees | After changing |
-|---|---|---|---|
-| Two Joy-Cons | A pair, or a Pro Controller | Wii Remote + Nunchuk on a pair, Wii Remote on a Pro Controller | The system applet opens |
-| One Joy-Con | One Joy-Con, left or right | Wii Remote | Press a button on each controller: first is player 1, next is player 2 |
-
-The choice is saved in `grip.cfg` next to `controls.cfg`. The system applet does not accept a lone Joy-Con, so the one Joy-Con grip does not use it. Attached to the console there is one player and no Nunchuk.
+With two or more controllers connected, a players menu opens at start (`OpenPlayerMenu` in `wsports_wiimote.cpp`). Each controller presses a button to be listed; left or right on it picks a player, the Nunchuk of a player holding the opposite Joy-Con, or not playing; + or - starts. A stick pressed with + or - for 1.5 s opens it again. It needs no SL + SR. With one controller at start, the first button press is player 1 and the opposite Joy-Con becomes its Nunchuk. Attached to the console there is one player and no Nunchuk.
 
 | Wii Remote | Right Joy-Con | Left Joy-Con |
 |---|---|---|

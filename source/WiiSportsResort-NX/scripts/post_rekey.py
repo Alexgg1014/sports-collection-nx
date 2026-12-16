@@ -216,6 +216,35 @@ def edit_normalised(path, pairs):
 CONTROLLER_TOAST_EDITS = [('namespace settings_overlay {\n', '#if defined(__SWITCH__)\nextern "C" int WsportsToastLines(char (*lines)[64], int maxLines) __attribute__((weak));\n#endif\n\nnamespace settings_overlay {\n'), ('void Draw() noexcept {\n    const AuroraInputLock inputLock;\n', '#if defined(__SWITCH__)\n// Which controller is which player, for a few seconds after it changes (wsports_wiimote.cpp).\nstatic void DrawControllerToast() {\n    char lines[5][64];\n    const int count = WsportsToastLines ? WsportsToastLines(lines, 5) : 0;\n    if (count == 0) return;\n    const ImGuiIO& io = ImGui::GetIO();\n    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, 12.0f), ImGuiCond_Always, ImVec2(0.5f, 0.0f));\n    ImGui::SetNextWindowBgAlpha(0.7f);\n    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration |\n                                        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoInputs |\n                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoNav |\n                                        ImGuiWindowFlags_NoSavedSettings;\n    if (ImGui::Begin("Controller Toast", nullptr, kFlags)) {\n        for (int i = 0; i < count; ++i) ImGui::TextUnformatted(lines[i]);\n    }\n    ImGui::End();\n}\n#endif\n\nvoid Draw() noexcept {\n    const AuroraInputLock inputLock;\n'), ('    DrawFpsOverlay();\n#if defined(__SWITCH__)\n    DrawProfilingStatus();\n', '    DrawFpsOverlay();\n#if defined(__SWITCH__)\n    DrawControllerToast();\n    DrawProfilingStatus();\n')]
 
 
+# The player menu (wsports_wiimote.cpp, OpenPlayerMenu), drawn in the middle of the screen while it is open.
+CONTROLLER_TOAST_EDITS += [
+    ('#if defined(__SWITCH__)\n// Which controller is which player, for a few seconds after it changes',
+     '#if defined(__SWITCH__)\nextern "C" int WsportsMenuLines(char (*lines)[64], int maxLines) __attribute__((weak));\n\n'
+     'static void DrawPlayerMenu() {\n'
+     '    char lines[12][64];\n'
+     '    const int count = WsportsMenuLines ? WsportsMenuLines(lines, 12) : 0;\n'
+     '    if (count == 0) return;\n'
+     '    const ImGuiIO& io = ImGui::GetIO();\n'
+     '    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));\n'
+     '    ImGui::SetNextWindowBgAlpha(0.85f);\n'
+     '    constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration |\n'
+     '                                        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoInputs |\n'
+     '                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoNav |\n'
+     '                                        ImGuiWindowFlags_NoSavedSettings;\n'
+     '    if (ImGui::Begin("Player Menu", nullptr, kFlags)) {\n'
+     '        ImGui::SetWindowFontScale(1.5f);\n'
+     '        for (int i = 0; i < count; ++i) {\n'
+     '            if (i == 0 || i >= count - 2) ImGui::TextColored(ImVec4(0.55f, 0.8f, 1.0f, 1.0f), "%s", lines[i]);\n'
+     '            else ImGui::TextUnformatted(lines[i]);\n'
+     '        }\n'
+     '    }\n'
+     '    ImGui::End();\n'
+     '}\n'
+     '#endif\n\n'
+     '#if defined(__SWITCH__)\n// Which controller is which player, for a few seconds after it changes'),
+    ('    DrawControllerToast();\n', '    DrawControllerToast();\n    DrawPlayerMenu();\n'),
+]
+
 KEEP_FLUSHED_COPIES_EDITS = [('#include <map>\n', '#include <cstdlib>\n#include <cstring>\n#include <map>\n'), ('void RememberEfbCopyDestination(uint32_t addr, uint32_t size) {\n', '// RAM under a small copy, sampled. Copies stay GPU-only, so these bytes change only if the CPU writes\n// there. The Mii icon code flushes its finished copies; retiring them on that flush left the HUD\n// sampling empty RAM.\nconstexpr uint32_t kSampledCopyBytes = 0x20000;\nstd::map<uint32_t, uint64_t> g_efbCopySamples;\n\nuint64_t SampleCopyRam(uint32_t canonical, uint32_t size) {\n    // Word by word through the guest address: a copy can straddle two host mappings (bowling\'s Mii\n    // textures cross 0x92000000), and one host pointer for the whole range faulted past the first.\n    const uint32_t guest = canonical | 0x80000000u;\n    uint64_t hash = size;\n    const uint32_t step = std::max<uint32_t>(size / 64, 4) & ~3u;\n    for (uint32_t offset = 0; offset + 4 <= size; offset += step) {\n        uint32_t word = 0;\n        if (!Memory::TryRead32(guest + offset, word)) return 0;\n        hash = (hash ^ word) * 1099511628211ull;\n    }\n    return hash;\n}\n\nvoid RememberEfbCopyDestination(uint32_t addr, uint32_t size) {\n'), ('    g_efbCopyDestinations[CanonicalizeGxMainRamAddress(addr)] = size;\n', '    g_efbCopyDestinations[CanonicalizeGxMainRamAddress(addr)] = size;\n    if (size <= kSampledCopyBytes) {\n        g_efbCopySamples[CanonicalizeGxMainRamAddress(addr)] = SampleCopyRam(CanonicalizeGxMainRamAddress(addr), size);\n    }\n'), ('            retired.push_back(it->first);\n            it = g_efbCopyDestinations.erase(it);\n', '            const auto sampled = g_efbCopySamples.find(it->first);\n            if (sampled != g_efbCopySamples.end()) {\n                if (sampled->second == SampleCopyRam(it->first, it->second)) {\n                    ++it;\n                    continue;\n                }\n                g_efbCopySamples.erase(sampled);\n            }\n            retired.push_back(it->first);\n            it = g_efbCopyDestinations.erase(it);\n')]
 
 # Toolkit 0.5.0 counts copy destinations per 64 KiB bucket (upstream e9fa260): same edits, new anchors.

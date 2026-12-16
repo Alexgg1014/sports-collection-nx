@@ -94,13 +94,17 @@ The tune is an original one, made for this launcher. To use your own, put `music
 
 ## Controls
 
-Press a button on a Joy-Con to join as player 1.
+With two or more controllers connected, the game starts with a players menu. Press a button on each
+controller to put it in the list, then press left or right on it to choose what it is: a player, the
+Nunchuk of a player who holds the opposite Joy-Con, or not playing. Press + or - to play. SL and SR are
+not needed.
 
 | You want | Do this |
 |---|---|
-| Remote and Nunchuk for one player | Press a button on the opposite Joy-Con |
-| Another player with one Joy-Con | Hold SL + SR on that Joy-Con |
-| Split or join a pair later | Hold SL + SR for 1 second |
+| Open the players menu again | Press a stick and hold + or - for 1.5 s |
+| Remote and Nunchuk for one player | In the menu: left or right on the opposite Joy-Con |
+| Another player with one Joy-Con | In the menu: press a button on that Joy-Con |
+| Without the menu (one controller at start) | Press a button to join; the opposite Joy-Con becomes the Nunchuk, SL + SR makes it a player |
 | Re-center the pointer | Click the stick |
 
 | Wii Remote | Right Joy-Con | Left Joy-Con |
