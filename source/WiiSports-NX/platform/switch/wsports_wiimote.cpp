@@ -69,6 +69,7 @@ struct Settings {
   float pointerYaw = 35.0f, pointerPitch = 25.0f;  // degrees from centre to screen edge
   bool recordMotion = false;  // test: write every sample to wsports_motion.bin
   int gpuHandheld = 0;  // the menu's Console tab: 0 the system's, 384 or 460 MHz handheld
+  int cpuMhz = 0;  // the same tab: 0 the system's, 1224 or 1428 MHz
   int fakeMotion = 0;  // test: 1 sensors off and L or R punches, 2 real sensors but one sample a frame
 };
 Settings g_settings;
@@ -88,6 +89,7 @@ void LoadSettings() {
     else if (!std::strcmp(key, "pointer_yaw")) g_settings.pointerYaw = value;
     else if (!std::strcmp(key, "pointer_pitch")) g_settings.pointerPitch = value;
     else if (!std::strcmp(key, "record_motion")) g_settings.recordMotion = value != 0;
+    else if (!std::strcmp(key, "cpu_mhz")) g_settings.cpuMhz = static_cast<int>(value);
     else if (!std::strcmp(key, "gpu_handheld")) g_settings.gpuHandheld = static_cast<int>(value);
     else if (!std::strcmp(key, "fake_motion")) g_settings.fakeMotion = static_cast<int>(value);
   }
@@ -448,6 +450,8 @@ void ResetAssignmentAtExit() {
   }
 }
 
+HidNpadIdType g_splitDest[kChannels];  // where SplitJoyCons sent the other half of each npad, or itself
+HidNpadJoyDeviceType g_splitKept[kChannels];
 void SplitJoyCons() {
   ResetAssignmentAtExit();
   for (uint32_t chan = 0; chan < kChannels; ++chan) {
@@ -459,6 +463,8 @@ void SplitJoyCons() {
     HidNpadIdType dest = id;
     Result rc = hidSetNpadJoyAssignmentModeSingleWithDestination(id, kept, &moved, &dest);
     if (R_FAILED(rc)) rc = hidSetNpadJoyAssignmentModeSingle(id, kept);  // before 5.0.0
+    g_splitKept[chan] = kept;
+    g_splitDest[chan] = moved ? dest : id;
     std::fprintf(stderr, "[wiimote] split npad %u: rc=0x%x, other half to %d\n", chan, rc, moved ? static_cast<int>(dest) : -1);
   }
 }
@@ -1033,15 +1039,66 @@ Clocks ReadClocks() {
   return last;
 }
 
-void ConsoleInput(int direction) {
+// CPU, picked in the same tab (controls.cfg cpu_mhz 0, 1224 or 1428): set through clkrst, checked once a second
+// because the system puts its own rate back (a profile change, the boot boost ending, waking up). It is only
+// raised: a tool that set it higher keeps its rate. Standard puts 1020 back if this set it.
+ClkrstSession g_cpuSession;
+bool g_cpuSessionOk = false, g_cpuSessionFailed = false;
+u32 g_cpuSetHz = 0;  // the rate this set last, 0 none
+
+void SetCpuHz(u32 hz, const char* why) {
+  const Result rc = clkrstSetClockRate(&g_cpuSession, hz);
+  u32 now = 0;
+  clkrstGetClockRate(&g_cpuSession, &now);
+  std::fprintf(stderr, "[clk] cpu %u MHz (%s): rc=0x%x, now %u MHz\n", hz / 1000000u, why, rc, now / 1000000u);
+  g_cpuSetHz = hz == 1020000000u ? 0 : now;
+}
+
+void RestoreCpu() {
+  if (g_cpuSessionOk && g_cpuSetHz != 0) clkrstSetClockRate(&g_cpuSession, 1020000000u);
+}
+
+void WatchClocks(u64 now) {
+  static u64 last = 0;
+  if (last != 0 && armTicksToNs(now - last) < 1'000'000'000) return;
+  last = now;
+  const int want = g_settings.cpuMhz;
+  if ((want != 1224 && want != 1428 && g_cpuSetHz == 0) || g_cpuSessionFailed) return;
+  if (!g_cpuSessionOk) {
+    const Result rc = clkrstInitialize();
+    if (R_FAILED(rc) || R_FAILED(clkrstOpenSession(&g_cpuSession, PcvModuleId_CpuBus, 3))) {
+      std::fprintf(stderr, "[clk] cpu: clkrst unavailable (0x%x)\n", rc);
+      g_cpuSessionFailed = true;
+      return;
+    }
+    g_cpuSessionOk = true;
+    std::atexit(RestoreCpu);
+  }
+  u32 hz = 0;
+  if (R_FAILED(clkrstGetClockRate(&g_cpuSession, &hz))) return;
+  if (want != 1224 && want != 1428) {
+    if (hz == g_cpuSetHz) SetCpuHz(1020000000u, "standard again");
+    g_cpuSetHz = 0;
+    return;
+  }
+  const u32 target = static_cast<u32>(want) * 1000000u;
+  if (hz + 1000000u < target || (g_cpuSetHz != 0 && hz == g_cpuSetHz && hz != target)) SetCpuHz(target, "menu choice");
+}
+
+void ConsoleInput(int direction, int vertical) {
+  if (vertical) g_menuFocus = (g_menuFocus + vertical + 2) % 2;
   if (!direction) return;
-  static const int kChoices[3] = {0, 384, 460};
+  const bool cpu = g_menuFocus == 1;
+  static const int kGpu[3] = {0, 384, 460}, kCpu[3] = {0, 1224, 1428};
+  const int* choices = cpu ? kCpu : kGpu;
+  int& value = cpu ? g_settings.cpuMhz : g_settings.gpuHandheld;
   int at = 0;
-  while (at < 3 && kChoices[at] != g_settings.gpuHandheld) ++at;
+  while (at < 3 && choices[at] != value) ++at;
   if (at == 3) at = 0;
-  g_settings.gpuHandheld = kChoices[(at + direction + 3) % 3];
-  SaveControlValue("gpu_handheld", static_cast<float>(g_settings.gpuHandheld));
-  ApplyGpuProfile("menu");
+  value = choices[(at + direction + 3) % 3];
+  SaveControlValue(cpu ? "cpu_mhz" : "gpu_handheld", static_cast<float>(value));
+  if (cpu) WatchClocks(armGetSystemTick() + armNsToTicks(2'000'000'000));  // at once, not in a second
+  else ApplyGpuProfile("menu");
 }
 
 void Row(WsportsMenuView& v, const char* label, const char* value, bool adjustable = false, bool action = false) {
@@ -1100,6 +1157,8 @@ void RebuildMenuView() {
     std::snprintf(v.heading, sizeof(v.heading), "%s", "Console speed");
     const int mhz = g_settings.gpuHandheld;
     Row(v, "Handheld GPU", mhz == 460 ? "460 MHz" : mhz == 384 ? "384 MHz" : "Standard (307 MHz)", true);
+    const int cpu = g_settings.cpuMhz;
+    Row(v, "CPU", cpu == 1428 ? "1428 MHz" : cpu == 1224 ? "1224 MHz" : "Standard (1020 MHz)", true);
     char value[40];
     Row(v, "Playing", c.handheld ? "handheld" : "docked (not changed)");
     std::snprintf(value, sizeof(value), "%u MHz", c.cpu);
@@ -1112,10 +1171,11 @@ void RebuildMenuView() {
       std::snprintf(value, sizeof(value), "refused (0x%x)", g_apmResult);
       Row(v, "Last change", value);
     }
-    Row(v, "Retail games use these speeds too.", "");
+    Row(v, "The GPU choices are retail speeds.", "");
+    Row(v, "A faster CPU uses more battery.", "");
     Row(v, "sys-clk or Horizon-OC can override it.", "");
-    v.focus = 0;
-    std::snprintf(v.help, sizeof(v.help), "Left/Right: change    L/R: tabs    %s", play);
+    v.focus = g_menuFocus;
+    std::snprintf(v.help, sizeof(v.help), "Up/Down: pick    Left/Right: change    L/R: tabs    %s", play);
   } else {
     char installed[32], newest[32], notes[160];
     const int state = WsportsUpdateInfo(installed, newest, notes, sizeof(notes));
@@ -1160,6 +1220,56 @@ void RebuildMenuView() {
   mutexUnlock(&g_menuLock);
 }
 
+// The list the menu applied last, so opening it again starts from it instead of from nothing.
+struct KeptEntry {
+  HidNpadIdType npad;
+  int side, role, kind;
+  uint32_t body, buttons;
+};
+KeptEntry g_kept[kMenuEntries];
+int g_keptCount = 0;
+
+Slot* SlotOf(HidNpadIdType npad) {
+  for (Slot& s : g_slots)
+    if (s.npad == npad) return &s;
+  return nullptr;
+}
+
+// After the split each Joy-Con of a pair is on its own npad again: the kept side where the pair was, the
+// other where the split sent it.
+void RestoreKeptEntries() {
+  int map[kMenuEntries];
+  for (int i = 0; i < g_keptCount; ++i) {
+    const KeptEntry& k = g_kept[i];
+    map[i] = -1;
+    HidNpadIdType npad = k.npad;
+    const int ch = static_cast<int>(npad) - static_cast<int>(HidNpadIdType_No1);
+    const bool paired = k.role >= 0 || [&] {
+      for (int j = 0; j < g_keptCount; ++j)
+        if (g_kept[j].role == i) return true;
+      return false;
+    }();
+    if (paired && ch >= 0 && ch < static_cast<int>(kChannels)) {
+      const int keptSide = g_splitKept[ch] == HidNpadJoyDeviceType_Right ? 2 : 1;
+      if (k.side != keptSide) npad = g_splitDest[ch];
+    }
+    Slot* s = SlotOf(npad);
+    if (!s || g_menuCount >= kMenuEntries) continue;
+    const u32 device = hidGetNpadDeviceType(npad);
+    if (device == 0 && npad != HidNpadIdType_Handheld) continue;  // gone since
+    MenuEntry& e = g_menu[g_menuCount];
+    e = MenuEntry{};
+    e.slot = s;
+    e.side = k.side;
+    e.kind = k.kind;
+    e.body = k.body;
+    e.buttons = k.buttons;
+    e.role = k.role >= 0 && k.role < i && map[k.role] >= 0 ? map[k.role] : kPlayer;
+    map[i] = g_menuCount++;
+  }
+  std::fprintf(stderr, "[wiimote] menu: %d of %d controllers kept from last time\n", g_menuCount, g_keptCount);
+}
+
 void OpenPlayerMenu() {
   if (g_menuOpen) return;
   SplitJoyCons();
@@ -1178,7 +1288,9 @@ void OpenPlayerMenu() {
   g_menuTab = kWsportsTabPlayers;
   g_menuFocus = 0;
   g_menuCapture = -1;
-  for (bool& removed : g_menuRemoved) removed = false;
+  if (g_keptCount > 0) RestoreKeptEntries();  // players taken off last time stay off
+  else
+    for (bool& removed : g_menuRemoved) removed = false;
   g_autoMenuUntil = 0;
   RebuildMenuView();
   g_menuOpen = true;
@@ -1186,6 +1298,11 @@ void OpenPlayerMenu() {
 }
 
 void ApplyPlayerMenu() {
+  g_keptCount = 0;
+  for (int i = 0; i < g_menuCount; ++i) {
+    const MenuEntry& e = g_menu[i];
+    g_kept[g_keptCount++] = KeptEntry{e.slot->npad, e.side, e.role, e.kind, e.body, e.buttons};
+  }
   // Pairs first: the Nunchuk half moves onto its player's npad.
   for (int i = 0; i < g_menuCount; ++i) {
     const MenuEntry& e = g_menu[i];
@@ -1214,7 +1331,7 @@ void ApplyPlayerMenu() {
   mutexLock(&g_menuLock);
   g_menuView.open = false;
   mutexUnlock(&g_menuLock);
-  SetToast(kChannels, "Pause, then click a stick: players menu");
+  SetToast(kChannels, "Hold + for 1.5 s: players menu");
   std::fprintf(stderr, "[wiimote] player menu closed: %d player(s)\n", MenuPlayers());
 }
 
@@ -1307,7 +1424,7 @@ void MenuStep() {
     } else if (g_menuTab == kWsportsTabControls) {
       ControlsInput(direction, vertical, action);
     } else if (g_menuTab == kWsportsTabConsole) {
-      ConsoleInput(direction);
+      ConsoleInput(direction, vertical);
     } else if (action) {
       WsportsUpdateCheck();
     }
@@ -1335,21 +1452,25 @@ void WatchAutoMenu(u64 now) {
 // player holds (each Joy-Con has one of the two). A stick alone switched grips by accident in run61:
 // gripping a Joy-Con hard clicks its stick.
 //
-// From the pause screen it is shorter: the button that gives the game + (its pause) shows a hint for 4 s,
-// and a stick click in that time opens the menu. Asked for on Discord: nobody remembers a hold.
+// Shorter: hold the button that gives the game + (its pause) for 1.5 s. A stick click after + opened it before,
+// but a stick click also recentres the pointer.
 void WatchPauseShortcut(Channel& c, u64 held, u64 now) {
   const u64 down = held & ~c.prevHeld;
   c.prevHeld = held;
   constexpr u64 kSticks = HidNpadButton_StickL | HidNpadButton_StickR;
   const u64 plus = g_buttons[c.remoteIsLeft ? kLeftSet : kRightSet][4];  // kWiiButtons[4] is +
-  if ((down & plus) && !(held & kSticks)) {
-    c.menuHintUntil = now + armNsToTicks(4'000'000'000);
-    SetToast(kChannels, "Click a stick: players menu");
+  if (!(held & plus) || (held & kSticks)) {  // a stick with it is the older shortcut, watched below
+    c.menuHintUntil = 0;
     return;
   }
-  if ((down & kSticks) && !(held & plus) && c.menuHintUntil != 0 && now < c.menuHintUntil) {
+  if (down & plus) {
+    c.menuHintUntil = now + armNsToTicks(1'500'000'000);
+    SetToast(kChannels, "Keep holding + for the players menu");
+    return;
+  }
+  if (c.menuHintUntil != 0 && now >= c.menuHintUntil) {
     c.menuHintUntil = 0;
-    std::fprintf(stderr, "[wiimote] players menu from the pause shortcut on npad %d\n", static_cast<int>(c.npad));
+    std::fprintf(stderr, "[wiimote] players menu from holding + on npad %d\n", static_cast<int>(c.npad));
     OpenPlayerMenu();
   }
 }
@@ -1562,6 +1683,7 @@ void Step(uint32_t chan) {
   c.count = 0;
 
   if (chan == 0) WatchAutoMenu(now);
+  if (chan == 0) WatchClocks(now);
   if (g_menuOpen) {  // the player menu has every controller's input
     MenuStep();
     c.hold = 0;
