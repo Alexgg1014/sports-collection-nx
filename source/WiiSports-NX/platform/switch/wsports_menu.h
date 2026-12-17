@@ -5,7 +5,9 @@
 
 #include <cstdint>
 
-enum WsportsMenuTab : int { kWsportsTabPlayers = 0, kWsportsTabControls = 1, kWsportsTabUpdates = 2, kWsportsTabCount = 3 };
+enum WsportsMenuTab : int {
+  kWsportsTabPlayers = 0, kWsportsTabControls = 1, kWsportsTabConsole = 2, kWsportsTabUpdates = 3, kWsportsTabCount = 4
+};
 
 // What a controller is; the menu draws it accordingly.
 enum WsportsMenuKind : int { kWsportsLeftJoyCon = 0, kWsportsRightJoyCon = 1, kWsportsPro = 2, kWsportsHandheld = 3, kWsportsOther = 4 };

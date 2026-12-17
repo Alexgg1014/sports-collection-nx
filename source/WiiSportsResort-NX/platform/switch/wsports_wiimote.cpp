@@ -92,6 +92,7 @@ struct Settings {
   float accClamp = 3.4f;  // the remote's sensor saturates around here
   float pointerYaw = 35.0f, pointerPitch = 25.0f;  // degrees from centre to screen edge
   bool recordMotion = false;  // test: write every sample to wsports_motion.bin
+  int gpuHandheld = 0;  // the menu's Console tab: 0 the system's, 384 or 460 MHz handheld
   int fakeMotion = 0;  // test: 1 sensors off and L or R punches, 2 real sensors but one sample a frame
   float gyroSign[3] = {1, 1, 1};  // MotionPlus pitch, roll and yaw axes, if a console test shows one reversed
   bool autoCentre = true;  // CentreHeading
@@ -114,6 +115,7 @@ void LoadSettings() {
     else if (!std::strcmp(key, "pointer_yaw")) g_settings.pointerYaw = value;
     else if (!std::strcmp(key, "pointer_pitch")) g_settings.pointerPitch = value;
     else if (!std::strcmp(key, "record_motion")) g_settings.recordMotion = value != 0;
+    else if (!std::strcmp(key, "gpu_handheld")) g_settings.gpuHandheld = static_cast<int>(value);
     else if (!std::strcmp(key, "fake_motion")) g_settings.fakeMotion = static_cast<int>(value);
     else if (!std::strcmp(key, "gyro_sign_pitch")) g_settings.gyroSign[0] = value;
     else if (!std::strcmp(key, "gyro_sign_roll")) g_settings.gyroSign[1] = value;
@@ -961,6 +963,80 @@ void ControlsInput(int direction, int vertical, bool action) {
   }
 }
 
+// Handheld GPU, picked in the menu's Console tab (controls.cfg gpu_handheld 0, 384 or 460). These are Nintendo's
+// own handheld performance configurations, set through apm as KartPadNX 0.6.0 does (KawaiiBunga, GPL-3):
+// 0x00020003 is the default (CPU 1020, GPU 307.2, memory 1331.2 MHz), 0x00020004 the same with the GPU at 384,
+// 0x92220008 with it at 460.8. Docked uses another configuration and is not touched. sys-clk, Horizon-OC and
+// similar tools can still change the clocks on top.
+constexpr u32 kApmHandheldDefault = 0x00020003u, kApmHandheld384 = 0x00020004u, kApmHandheld460 = 0x92220008u;
+bool g_apmReady = false, g_apmChanged = false;
+Result g_apmResult = 0;
+
+void RestoreGpuProfile() {
+  if (g_apmChanged) apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, kApmHandheldDefault);
+}
+
+void ApplyGpuProfile(const char* why) {
+  if (!g_apmReady) {
+    g_apmResult = apmInitialize();
+    if (R_FAILED(g_apmResult)) {
+      std::fprintf(stderr, "[clk] apm unavailable: rc=0x%x\n", g_apmResult);
+      return;
+    }
+    g_apmReady = true;
+    std::atexit(RestoreGpuProfile);
+  }
+  const int mhz = g_settings.gpuHandheld;
+  if (mhz != 384 && mhz != 460 && !g_apmChanged) return;  // the system's own choice, never touched
+  const u32 config = mhz == 460 ? kApmHandheld460 : mhz == 384 ? kApmHandheld384 : kApmHandheldDefault;
+  g_apmResult = apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, config);
+  if (R_SUCCEEDED(g_apmResult)) g_apmChanged = config != kApmHandheldDefault;
+  std::fprintf(stderr, "[clk] handheld profile 0x%08x (GPU %d, %s): rc=0x%x\n", config, mhz ? mhz : 307, why, g_apmResult);
+}
+
+// The clocks right now, read at most twice a second while the Console tab is open.
+struct Clocks {
+  u32 cpu = 0, gpu = 0, emc = 0, config = 0;
+  bool handheld = true;
+};
+Clocks ReadClocks() {
+  static Clocks last;
+  static u64 when = 0;
+  const u64 now = armGetSystemTick();
+  if (when != 0 && armTicksToNs(now - when) < 500'000'000) return last;
+  when = now;
+  if (R_SUCCEEDED(clkrstInitialize())) {
+    const auto mhz = [](PcvModuleId id) {
+      ClkrstSession s;
+      u32 hz = 0;
+      if (R_SUCCEEDED(clkrstOpenSession(&s, id, 3))) {
+        clkrstGetClockRate(&s, &hz);
+        clkrstCloseSession(&s);
+      }
+      return hz / 1000000u;
+    };
+    last.cpu = mhz(PcvModuleId_CpuBus);
+    last.gpu = mhz(PcvModuleId_GPU);
+    last.emc = mhz(PcvModuleId_EMC);
+    clkrstExit();
+  }
+  last.config = 0;
+  if (g_apmReady) apmGetPerformanceConfiguration(ApmPerformanceMode_Normal, &last.config);
+  last.handheld = appletGetOperationMode() == AppletOperationMode_Handheld;
+  return last;
+}
+
+void ConsoleInput(int direction) {
+  if (!direction) return;
+  static const int kChoices[3] = {0, 384, 460};
+  int at = 0;
+  while (at < 3 && kChoices[at] != g_settings.gpuHandheld) ++at;
+  if (at == 3) at = 0;
+  g_settings.gpuHandheld = kChoices[(at + direction + 3) % 3];
+  SaveControlValue("gpu_handheld", static_cast<float>(g_settings.gpuHandheld));
+  ApplyGpuProfile("menu");
+}
+
 void Row(WsportsMenuView& v, const char* label, const char* value, bool adjustable = false, bool action = false) {
   if (v.rowCount >= kWsportsMenuRows) return;
   WsportsMenuRow& r = v.rows[v.rowCount++];
@@ -1012,6 +1088,27 @@ void RebuildMenuView() {
     v.capturing = g_menuCapture >= 0;
     if (v.capturing) std::snprintf(v.help, sizeof(v.help), "%s", "Press the new button on this controller");
     else std::snprintf(v.help, sizeof(v.help), "Up/Down: pick    %s: change    Left/Right: adjust    L/R: tabs    %s", act, play);
+  } else if (g_menuTab == kWsportsTabConsole) {
+    const Clocks c = ReadClocks();
+    std::snprintf(v.heading, sizeof(v.heading), "%s", "Console speed");
+    const int mhz = g_settings.gpuHandheld;
+    Row(v, "Handheld GPU", mhz == 460 ? "460 MHz" : mhz == 384 ? "384 MHz" : "Standard (307 MHz)", true);
+    char value[40];
+    Row(v, "Playing", c.handheld ? "handheld" : "docked (not changed)");
+    std::snprintf(value, sizeof(value), "%u MHz", c.cpu);
+    Row(v, "CPU now", c.cpu ? value : "unknown");
+    std::snprintf(value, sizeof(value), "%u MHz", c.gpu);
+    Row(v, "GPU now", c.gpu ? value : "unknown");
+    std::snprintf(value, sizeof(value), "%u MHz", c.emc);
+    Row(v, "Memory now", c.emc ? value : "unknown");
+    if (R_FAILED(g_apmResult)) {
+      std::snprintf(value, sizeof(value), "refused (0x%x)", g_apmResult);
+      Row(v, "Last change", value);
+    }
+    Row(v, "Retail games use these speeds too.", "");
+    Row(v, "sys-clk or Horizon-OC can override it.", "");
+    v.focus = 0;
+    std::snprintf(v.help, sizeof(v.help), "Left/Right: change    L/R: tabs    %s", play);
   } else {
     char installed[32], newest[32], notes[160];
     const int state = WsportsUpdateInfo(installed, newest, notes, sizeof(notes));
@@ -1202,6 +1299,8 @@ void MenuStep() {
       }
     } else if (g_menuTab == kWsportsTabControls) {
       ControlsInput(direction, vertical, action);
+    } else if (g_menuTab == kWsportsTabConsole) {
+      ConsoleInput(direction);
     } else if (action) {
       WsportsUpdateCheck();
     }
@@ -2000,6 +2099,7 @@ extern "C" bool WsportsProbe(uint32_t chan, uint32_t* type) {
     g_guestHostThread = threadGetCurHandle();
     LoadSettings();
     LoadButtons();
+    ApplyGpuProfile("start");
     LoadGrip();
     LoadScript();
     // SDL's start-up left one player configured. Remotes are held upright.

@@ -265,8 +265,8 @@ void DrawHeader(ImDrawList* d, float width, float t) {
 }
 
 void DrawTabs(ImDrawList* d, float width, int tab) {
-  static const char* const kNames[kWsportsTabCount] = {"Players", "Controls", "Updates"};
-  const float w = S(186), h = S(44), gap = S(12), y = S(122);
+  static const char* const kNames[kWsportsTabCount] = {"Players", "Controls", "Console", "Updates"};
+  const float w = S(170), h = S(44), gap = S(12), y = S(122);
   const float total = static_cast<float>(kWsportsTabCount) * w + static_cast<float>(kWsportsTabCount - 1) * gap;
   float x = (width - total) * 0.5f;
   for (int i = 0; i < kWsportsTabCount; ++i) {

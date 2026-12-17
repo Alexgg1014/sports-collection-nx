@@ -1041,3 +1041,16 @@ edit("switch/src/perf_switch.cpp",
 if "#include <cstdlib>" not in (WS / "switch/src/perf_switch.cpp").read_text(encoding="utf8"):
     edit("switch/src/perf_switch.cpp", ("#include <cstdio>\n", "#include <cstdio>\n#include <cstdlib>\n"))
 print("460.8 MHz handheld profile added")
+
+# The GPU starts on the frame when Aurora submits it, not at the present (KartPadNX 0.6.0 by KawaiiBunga,
+# gpu_submit_kickoff, 2dbe9113). Before, the submit only queued the passes and the GPU could sit idle until
+# dkQueuePresentImage flushed them. perf.cfg `gpu_submit_kickoff 0` brings the old submit back.
+edit("switch/deko/backend_commands.cpp",
+     ("  swdk::gpu_scene_end();\n  swdk::submit(\"Aurora queue submit\");\n",
+      "  swdk::gpu_scene_end();\n"
+      "  static const bool kickoff = !kartpad_opt || kartpad_opt(\"gpu_submit_kickoff\", 1) != 0;\n"
+      "  if (kickoff)\n"
+      "    swdk::submit_readback(\"Aurora queue submit\");  // submit + dkQueueFlush\n"
+      "  else\n"
+      "    swdk::submit(\"Aurora queue submit\");\n"))
+print("GPU starts at the queue submit")
