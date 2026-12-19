@@ -1,6 +1,7 @@
 # Made from your own disc or downloaded: never commit or publish
 /build/
-/work/
+/work/*
+!/work/pgo/
 /out/
 /source/*/work/
 /source/*/notes/

@@ -14,7 +14,8 @@ recompilation: the games' code is translated to C++ and compiled for the Switch.
 
 ## Important: clock speed
 
-The games never change your console's clocks. For smooth gameplay, these are the speeds they were tested at. Set them
+The games never raise your console's clocks. (From 1.1, handheld mode uses Nintendo's stock 460.8 MHz GPU profile; see
+[Version 1.1](#version-11-in-testing).) For smooth gameplay, these are the speeds they were tested at. Set them
 yourself with a clock tool such as sys-clk or Horizon OC:
 
 | Part | Handheld | Docked |
@@ -29,8 +30,28 @@ yourself with a clock tool such as sys-clk or Horizon OC:
 
 At stock speed the games run, but matches slow down.
 
+## Version 1.1 (in testing)
+
+The source for 1.1 is in this repository. The web installer still builds 1.0 until its parts are rebuilt.
+
+**Faster:**
+- The GPU compresses colour and depth buffers (perf.cfg `dk_compress 3`), which saves memory bandwidth in every frame.
+- The 2,000 functions that run most are placed side by side in the program (`work/pgo/*.order.ld`, made from profiles
+  recorded on the console). This means fewer cache and memory-page misses. It changes layout only, not behaviour.
+- Resort: vertex data is no longer hashed twice per frame when it fits in memory, and one GPU cache pass is skipped
+  (`dk_pass_l2 0`).
+- Handheld: the games use Nintendo's own 460.8 MHz handheld GPU profile, the one Nintendo gives other games, in place
+  of 307.2 MHz. CPU and memory clocks are not touched. Turn it off with `gpu_handheld_460 0` in perf.cfg.
+
+**Fixed:**
+- Swordplay's Speed Slice no longer closes after about a minute.
+- Wii Sports motion: gyro drift is learnt only while the Joy-Con lies still. Slow aiming, such as with a bow or the
+  pointer, is no longer cancelled out as drift.
+
 ## Known issues
 
+- **Baseball can stay on the VS screen.** It accepts A only at certain moments: press A several times until it moves
+  on. The cause is not found yet.
 - **Not smooth at stock clocks.** Expect slowdowns in matches. See [clock speed](#important-clock-speed).
 - **The first version raised the clocks by itself.** If you have it, build the games again and replace the files.
 - **Mii avatars can look corrupted**, mostly the small Mii pictures at the top of the screen. This is flagged and will be
@@ -115,7 +136,7 @@ repository and a prompt to start another game.
 | Who | What |
 |---|---|
 | **[Alex](https://github.com/Alexgg1014)** | Original author of both ports |
-| **youla** | Author of this version |
+| **youla** | Author of this version: launcher, installer, controls, fixes and the 1.1 optimisations |
 | [patchzyy](https://github.com/patchzyy/Wiicompiled) | WiiCompiled, the recompiler |
 | [redluigi323](https://github.com/redluigi323/ResortCompiled) | ResortCompiled |
 | [KawaiiBunga](https://github.com/KawaiiBunga/KartPadNX) | KartPadNX, the Switch toolkit |
