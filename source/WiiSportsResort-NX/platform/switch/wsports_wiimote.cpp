@@ -92,7 +92,7 @@ struct Settings {
   float accClamp = 3.4f;  // the remote's sensor saturates around here
   float pointerYaw = 35.0f, pointerPitch = 25.0f;  // degrees from centre to screen edge
   bool recordMotion = false;  // test: write every sample to wsports_motion.bin
-  int gpuHandheld = 0;  // the menu's Console tab: 0 the system's, 384 or 460 MHz handheld
+  int gpuHandheld = 0;  // the menu's Console tab: 0 the game's default (1.1: 460), or 307, 384 or 460 MHz handheld
   int cpuMhz = 0;  // the same tab: 0 the system's, 1224 or 1428 MHz
   int fakeMotion = 0;  // test: 1 sensors off and L or R punches, 2 real sensors but one sample a frame
   float gyroSign[3] = {1, 1, 1};  // MotionPlus pitch, roll and yaw axes, if a console test shows one reversed
@@ -969,7 +969,8 @@ void ControlsInput(int direction, int vertical, bool action) {
   }
 }
 
-// Handheld GPU, picked in the menu's Console tab (controls.cfg gpu_handheld 0, 384 or 460). These are Nintendo's
+// Handheld GPU, picked in the menu's Console tab (controls.cfg gpu_handheld 0 = the game's default, which perf_switch.cpp
+// sets to 460.8 since 1.1, or 307, 384 or 460). These are Nintendo's
 // own handheld performance configurations, set through apm as KartPadNX 0.6.0 does (KawaiiBunga, GPL-3):
 // 0x00020003 is the default (CPU 1020, GPU 307.2, memory 1331.2 MHz), 0x00020004 the same with the GPU at 384,
 // 0x92220008 with it at 460.8. Docked uses another configuration and is not touched. sys-clk, Horizon-OC and
@@ -993,10 +994,10 @@ void ApplyGpuProfile(const char* why) {
     std::atexit(RestoreGpuProfile);
   }
   const int mhz = g_settings.gpuHandheld;
-  if (mhz != 384 && mhz != 460 && !g_apmChanged) return;  // the system's own choice, never touched
+  if (mhz != 307 && mhz != 384 && mhz != 460) return;  // the game's default: perf_switch.cpp's own profile
   const u32 config = mhz == 460 ? kApmHandheld460 : mhz == 384 ? kApmHandheld384 : kApmHandheldDefault;
   g_apmResult = apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, config);
-  if (R_SUCCEEDED(g_apmResult)) g_apmChanged = config != kApmHandheldDefault;
+  if (R_SUCCEEDED(g_apmResult)) g_apmChanged = true;
   std::fprintf(stderr, "[clk] handheld profile 0x%08x (GPU %d, %s): rc=0x%x\n", config, mhz ? mhz : 307, why, g_apmResult);
 }
 
@@ -1082,13 +1083,14 @@ void ConsoleInput(int direction, int vertical) {
   if (vertical) g_menuFocus = (g_menuFocus + vertical + 2) % 2;
   if (!direction) return;
   const bool cpu = g_menuFocus == 1;
-  static const int kGpu[3] = {0, 384, 460}, kCpu[3] = {0, 1224, 1428};
+  static const int kGpu[4] = {0, 307, 384, 460}, kCpu[3] = {0, 1224, 1428};
   const int* choices = cpu ? kCpu : kGpu;
+  const int count = cpu ? 3 : 4;
   int& value = cpu ? g_settings.cpuMhz : g_settings.gpuHandheld;
   int at = 0;
-  while (at < 3 && choices[at] != value) ++at;
-  if (at == 3) at = 0;
-  value = choices[(at + direction + 3) % 3];
+  while (at < count && choices[at] != value) ++at;
+  if (at == count) at = 0;
+  value = choices[(at + direction + count) % count];
   SaveControlValue(cpu ? "cpu_mhz" : "gpu_handheld", static_cast<float>(value));
   if (cpu) WatchClocks(armGetSystemTick() + armNsToTicks(2'000'000'000));  // at once, not in a second
   else ApplyGpuProfile("menu");
@@ -1149,7 +1151,7 @@ void RebuildMenuView() {
     const Clocks c = ReadClocks();
     std::snprintf(v.heading, sizeof(v.heading), "%s", "Console speed");
     const int mhz = g_settings.gpuHandheld;
-    Row(v, "Handheld GPU", mhz == 460 ? "460 MHz" : mhz == 384 ? "384 MHz" : "Standard (307 MHz)", true);
+    Row(v, "Handheld GPU", mhz == 460 ? "460 MHz" : mhz == 384 ? "384 MHz" : mhz == 307 ? "307 MHz" : "Game default", true);
     const int cpu = g_settings.cpuMhz;
     Row(v, "CPU", cpu == 1428 ? "1428 MHz" : cpu == 1224 ? "1224 MHz" : "Standard (1020 MHz)", true);
     char value[40];
