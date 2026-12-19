@@ -407,6 +407,12 @@ def adapt_switch_runtime():
     signature = 'extern "C" int32_t DVDReadPrio_8009AA80(uint32_t fileInfoPtr, uint32_t bufferPtr, int32_t length, int32_t offset, int32_t prio)\n{\n'
     edit("hle/storage/dvd.cpp",
          (signature, 'extern "C" void WsportsNoteDiscRead(int64_t bytes);\n' + signature + "    WsportsNoteDiscRead(length);\n"))
+    # Which sport is loading, for the heading of the MotionPlus (wsports_wiimote.cpp).
+    edit("hle/storage/dvd.cpp",
+         ("    CopyToGuestAsDma(bufferPtr, tempBuf.data(), uLength);\n",
+          "    WsportsNoteDiscFile(entry.dvdPath.c_str());\n    CopyToGuestAsDma(bufferPtr, tempBuf.data(), uLength);\n"),
+         ('extern "C" void WsportsNoteDiscRead(int64_t bytes);\n',
+          'extern "C" void WsportsNoteDiscRead(int64_t bytes);\nextern "C" void WsportsNoteDiscFile(const char* path);\n'))
     # The OS font code caches the font encoding at r13-0x7E68 (0x806F2858), 0xFFFF in the DOL. While
     # it is unknown and the TV format at 0x800000CC is 0 (NTSC: this USA disc) it reads the VI DTV
     # register 0xCC00206E, which has no HLE: first console run crashed there right after the shader

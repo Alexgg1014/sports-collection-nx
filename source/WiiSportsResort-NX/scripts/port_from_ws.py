@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One-time: rewrite the Wii Sports addresses in the scripts copied from Wii Sports-NX to this game's.
 
-Each pair was found by hand: through Mario Kart's original in both
+Each pair was found by hand (notes/PLAN.md, "Direcciones"): through Mario Kart's original in both
 address maps (scripts/ws_to_wsr.py), ResortCompiled's PAL address (scripts/pal_to_pack.py), or the
 instruction that holds it (scripts/dolpeek.py). Kept so the derivation can be read and re-run.
 """
