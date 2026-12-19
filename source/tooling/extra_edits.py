@@ -254,12 +254,13 @@ edit("switch/deko/aurora/dk_objects.cpp", *refs,
       "        if (object->refs.compare_exchange_weak(n, n - 1, std::memory_order_acq_rel)) return true;\n"
       "    return false;\n"
       "}\n\nextern \"C\" {\n"),
-     # perf.cfg `dk_compress`: 1 colour, 2 depth, 3 both (tests; not seen on a console yet)
+     # perf.cfg `dk_compress`: 0 none, 1 colour, 2 depth, 3 both (the default since 1.1: KartPadNX 0.6.0 turns both
+     # on, measured on its console; less memory traffic, which is what 2 players in handheld wait for)
      ("std::recursive_mutex &kartpad_deko_object_mutex();\n",
       "std::recursive_mutex &kartpad_deko_object_mutex();\n"
       "extern \"C\" int kartpad_opt(const char* key, int fallback) __attribute__((weak));\n"),
      ("    if (render && g_compression && !f.depth) m.flags |= DkImageFlags_HwCompression;\n",
-      "    static const int compress = kartpad_opt ? kartpad_opt(\"dk_compress\", 0) : 0;\n"
+      "    static const int compress = kartpad_opt ? kartpad_opt(\"dk_compress\", 3) : 3;\n"
       "    if (render && f.canRender && (f.depth ? (compress & 2) != 0 : g_compression || (compress & 1) != 0))\n"
       "        m.flags |= DkImageFlags_HwCompression;\n"))
 
@@ -988,3 +989,55 @@ void EnsureMiiParts() {
      ("#include <cstdio>\n", "#include <cstdio>\n#include <cstdlib>\n"),
      ("      \"\\nMii parts not found (%s).\\n\"\n", "      \"\\nThis console's Mii parts could not be read, and there is no %s.\\n\"\n"))
 print("Mii parts from the console")
+
+# Version 1.1 (see edits_11.py).
+import runpy  # noqa: E402
+sys.argv = [str(Path(__file__).with_name("edits_11.py")), str(WS)]
+runpy.run_path(sys.argv[0], run_name="__main__")
+
+# ---- 1.1: Nintendo's 460.8 MHz handheld GPU profile (the user's choice, 2026-12-15) -----------------------------
+# apm configuration 0x92220008 is one of the console's own handheld modes (CPU 1020, GPU 460.8, memory 1331.2 MHz),
+# which retail games use; it is not an overclock. Chosen once per session the way a game does, docked untouched,
+# put back at exit, and skipped when the handheld profile is not the default or a clock tool already set the GPU.
+# perf.cfg `gpu_handheld_460 0` leaves the default (307.2 MHz). After KartPadNX 0.6.0's perf_switch.cpp.
+HANDHELD = r"""// Nintendo's 460.8 MHz handheld profile (extra_edits.py, 1.1). Not an overclock; see the note there.
+constexpr u32 kApmHandheldDefault = 0x00020003u, kApmHandheld460 = 0x92220008u;
+bool g_apmRestore = false;
+
+void restore_handheld_profile() {
+  if (g_apmRestore) apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, kApmHandheldDefault);
+}
+
+void apply_handheld_profile(ClkrstSession* gpu) {  // gpu: null when clkrst is unavailable
+  if (kartpad_perf_int("gpu_handheld_460", 1) == 0) return;
+  const char* skip = nullptr;
+  u32 config = 0, gpuHz = 0;
+  ApmPerformanceMode mode = ApmPerformanceMode_Invalid;
+  if (R_FAILED(apmInitialize())) {
+    skip = "apm unavailable";
+  } else if (R_FAILED(apmGetPerformanceConfiguration(ApmPerformanceMode_Normal, &config)) ||
+             config != kApmHandheldDefault) {
+    skip = "handheld profile already changed";
+  } else if (gpu && R_SUCCEEDED(apmGetPerformanceMode(&mode)) && R_SUCCEEDED(clkrstGetClockRate(gpu, &gpuHz)) &&
+             gpuHz != 0 && gpuHz / 1000000u != (mode == ApmPerformanceMode_Boost ? 768u : 307u)) {
+    skip = "GPU clock already set by another tool";
+  } else if (R_FAILED(apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, kApmHandheld460))) {
+    skip = "apm refused 0x92220008";
+  } else {
+    g_apmRestore = true;  // the apm session stays open: the profile belongs to it
+    std::atexit(restore_handheld_profile);
+  }
+  std::fprintf(stderr, "[clk] handheld GPU profile: %s (was 0x%08x, GPU %u MHz %s)\n",
+               skip ? skip : "460.8 MHz (apm 0x92220008)", config, gpuHz / 1000000u,
+               mode == ApmPerformanceMode_Boost ? "docked" : mode == ApmPerformanceMode_Normal ? "handheld" : "mode unread");
+}
+
+struct Clocks {
+"""
+edit("switch/src/perf_switch.cpp",
+     ("struct Clocks {\n", HANDHELD),
+     ("                  : -1;\n    }\n    return state == 1;\n",
+      "                  : -1;\n      apply_handheld_profile(state == 1 ? &gpu : nullptr);\n    }\n    return state == 1;\n"))
+if "#include <cstdlib>" not in (WS / "switch/src/perf_switch.cpp").read_text(encoding="utf8"):
+    edit("switch/src/perf_switch.cpp", ("#include <cstdio>\n", "#include <cstdio>\n#include <cstdlib>\n"))
+print("460.8 MHz handheld profile added")
