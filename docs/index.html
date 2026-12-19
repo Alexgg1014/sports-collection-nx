@@ -35,8 +35,19 @@
       Read up on safe limits for your model first. Raising clocks makes more heat, uses more battery and is at your own risk. At
       stock speed the games run, but matches slow down.</p>
 
+    <h2>Version 1.1 (in testing)</h2>
+    <p>The source is in the repository. The installer still builds 1.0 until its parts are rebuilt.</p>
+    <ul>
+      <li><b>Faster:</b> compressed colour and depth buffers, the most-used code placed together in memory (ordered from
+        profiles recorded on the console), less vertex work in Resort, and Nintendo's stock 460.8 MHz GPU profile in
+        handheld mode. CPU and memory clocks are not touched.</li>
+      <li><b>Fixed:</b> Swordplay's Speed Slice closing after about a minute, and slow aiming in Wii Sports being cancelled
+        out as gyro drift.</li>
+    </ul>
+
     <h2>Known issues</h2>
     <ul>
+      <li><b>Baseball can stay on the VS screen.</b> Press A several times until it moves on.</li>
       <li><b>Not smooth at stock clocks.</b> The games never change your console's clocks, so expect slowdowns in matches at stock.
         See <a href="#clocks">clock speed</a>.</li>
       <li><b>The first version raised the clocks by itself.</b> If you have it, build the games again and replace the files.</li>
@@ -55,8 +66,10 @@
     </table></div>
 
     <h2>Who made it</h2>
-    <p><b><a href="https://github.com/Alexgg1014">Alex</a></b> is the original author of both ports. <b>youla</b> is the author of this version. It stands on WiiCompiled
-      (patchzyy), ResortCompiled (redluigi323), KartPadNX (KawaiiBunga) and Aurora (Luke Street).</p>
+    <p><b><a href="https://github.com/Alexgg1014">Alex</a></b> is the original author of both ports. <b>youla</b> is the author of this version, including the 1.1 optimisations.
+      It stands on WiiCompiled (patchzyy), ResortCompiled (redluigi323), KartPadNX (KawaiiBunga), Aurora and nod (Luke Street),
+      the porting and optimising guides and web installers of ChanseyIsTheBest, the collection-launcher idea of Guto Recomp,
+      and Dolphin, devkitPro, deko3d and Nunito.</p>
 
     <h2>Port another Wii game</h2>
     <p>The repository has the whole method, the mistakes and the tools:
