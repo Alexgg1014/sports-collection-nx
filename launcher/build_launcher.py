@@ -6,6 +6,7 @@
 
 The assets folder holds assets.bin and icon.jpg (tools/make_assets.ps1). It holds no game code or data.
 """
+import json
 import os
 import struct
 import subprocess
@@ -14,7 +15,8 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.0.0"
+# One version for the whole collection, the one the launcher checks for updates (src/update.c).
+VERSION = json.loads((HERE.parent / "docs/install/version.json").read_text(encoding="utf8"))["version"]
 
 
 def build(devkitpro, assets, out):
@@ -34,7 +36,7 @@ def build(devkitpro, assets, out):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         objects = []
-        for name in ("main", "ui", "music"):
+        for name in ("main", "ui", "music", "update"):
             obj = tmp / f"{name}.o"
             subprocess.run([*cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-D__SWITCH__",
                             f"-I{dkp / 'libnx/include'}", f"-I{portlibs / 'include'}",
@@ -42,7 +44,7 @@ def build(devkitpro, assets, out):
             objects.append(str(obj))
         elf, nacp, romfs = tmp / "launcher.elf", tmp / "launcher.nacp", tmp / "romfs"
         subprocess.run([str(link), f"-specs={specs}", *arch, "-o", str(elf), *objects, f"-L{portlibs / 'lib'}",
-                        f"-L{dkp / 'libnx/lib'}", "-lmpg123", "-lnx", "-lm"], check=True, env=env)
+                        f"-L{dkp / 'libnx/lib'}", "-lmpg123", "-lcurl", "-lz", "-lnx", "-lm"], check=True, env=env)
         romfs.mkdir()
         (romfs / "assets.bin").write_bytes((Path(assets) / "assets.bin").read_bytes())
         tools = dkp / "tools/bin"

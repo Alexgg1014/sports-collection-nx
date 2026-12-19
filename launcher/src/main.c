@@ -11,6 +11,7 @@
 
 #include "music.h"
 #include "ui.h"
+#include "update.h"
 
 #define HOME "sdmc:/switch/wiisports-launcher"
 // Where each game may be. The first one found is started.
@@ -207,6 +208,7 @@ int main(void) {
   else if (!envHasNextLoad())
     blocked = "Start this launcher from the homebrew menu";
   s.message = blocked;
+  update_start();
 
   const bool power = R_SUCCEEDED(psmInitialize());
   s_play = s.musicOn;
@@ -274,6 +276,7 @@ int main(void) {
       messageUntil = 0;
       s.message = blocked;
     }
+    if (!messageUntil && !blocked) s.message = update_notice();  // a newer version, once the check knows
     if (power && now >= batteryAt) {
       batteryAt = now + armNsToTicks(10000000000ull);
       u32 percent = 0;
@@ -298,6 +301,7 @@ int main(void) {
     if (leaving && s.fade <= 0) break;
   }
   framebufferClose(&fb);
+  update_stop();
   sound_stop();
   if (power) psmExit();
   free(canvas);

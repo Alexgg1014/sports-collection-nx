@@ -92,7 +92,8 @@ def fit_link():
                           "set(KARTPAD_GUEST_WRAP_SYMBOLS func_800D1D7C func_800D1FC8)\n", text, count=1, flags=re.S)
     if not count:
         sys.exit("GraphicsLink.cmake: wrap list not found")
-    path.write_text(text.replace("jpeg expat", "expat"), newline="\n")
+    # curl: the players menu looks for a newer version (wsports_update.cpp).
+    path.write_text(text.replace("jpeg expat", "curl expat"), newline="\n")
 
 
 def own_sd_folder():

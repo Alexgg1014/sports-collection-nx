@@ -94,14 +94,31 @@ The tune is an original one, made for this launcher. To use your own, put `music
 
 ## Controls
 
-Press a button on a Joy-Con to join as player 1.
+With two or more controllers connected, the game starts with a players menu. It looks like each game's
+own menus, with the title, the sports and the Wii Remote taken from your disc files (nothing of the game
+is in this repository), and the text in the console's own font. L and R change its tab:
+
+- **Players.** Press a button on each controller to put it in the list, then left or right on it to choose
+  what it is: a player, or the Nunchuk of a player who holds the opposite Joy-Con. X (down on a left
+  Joy-Con) takes it off the list. Each card shows the controller in its own colours.
+- **Controls.** The Wii buttons of the controller that pressed last, one set for a left Joy-Con and one for
+  everything else. Pick a row and press A (a stick click on a left Joy-Con), then the button you want.
+  The pointer speed is set here too. Kept in `buttons.cfg` and `controls.cfg` next to the game.
+- **Updates.** The version installed and the newest one; press A to check. A new version is built again
+  with the installer, from your disc.
+
+Press + or - to play. SL and SR are not needed.
 
 | You want | Do this |
 |---|---|
-| Remote and Nunchuk for one player | Press a button on the opposite Joy-Con |
-| Another player with one Joy-Con | Hold SL + SR on that Joy-Con |
-| Split or join a pair later | Hold SL + SR for 1 second |
+| Open the players menu again | Hold + for 1.5 s (or press a stick and hold + or - for 1.5 s); your players stay as they were |
+| Remote and Nunchuk for one player | In the menu: left or right on the opposite Joy-Con |
+| Another player with one Joy-Con | In the menu: press a button on that Joy-Con |
+| Other buttons | In the menu: Controls |
+| Without the menu (one controller at start) | Press a button to join; the opposite Joy-Con becomes the Nunchuk, SL + SR makes it a player |
 | Re-center the pointer | Click the stick |
+
+The standard buttons:
 
 | Wii Remote | Right Joy-Con | Left Joy-Con |
 |---|---|---|

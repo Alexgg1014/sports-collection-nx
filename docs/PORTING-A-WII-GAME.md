@@ -109,8 +109,9 @@ is worked out from rotation and needs a re-center button.
 - Each game asks for an extension per sport. Report a Nunchuk only when the game's own check wants one, or it says
   "unplug the extension".
 - Decide who is player 2 on purpose. In the first builds any touch of a second Joy-Con made a new player, so one person
-  with two Joy-Cons never got a Nunchuk. Now the opposite Joy-Con completes the pair, and SL + SR adds a player
-  (`ClaimControllers` in `wsports_wiimote.cpp`).
+  with two Joy-Cons never got a Nunchuk. Then the opposite Joy-Con completed the pair and SL + SR added a player, but
+  worn SL and SR buttons are common. Now a menu on screen lists every controller and what it is (`OpenPlayerMenu` in
+  `wsports_wiimote.cpp`).
 
 ## 8. Miis
 
