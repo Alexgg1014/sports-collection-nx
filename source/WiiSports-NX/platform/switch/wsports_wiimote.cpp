@@ -175,6 +175,96 @@ struct Sample {
   float posX = 0, posY = 0;
 };
 
+// Rest rate of the gyro, in turns per second, learnt only while the Joy-Con lies still: a hand always trembles
+// more than this. The rule before it took every turn under 7 degrees/s for drift and cancelled it within half a
+// second, which is how fast a bow or a pointer is aimed.
+struct StillBias {
+  HidVector mean{}, bias{};
+  float duration = 0;
+  bool still = false;
+  HidVector Correct(const HidVector& v, float dt) {
+    const HidVector d{v.x - mean.x, v.y - mean.y, v.z - mean.z};
+    const auto len = [](const HidVector& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); };
+    if (len(v) > 0.008f || (duration > 0 && len(d) > 0.0016f)) {
+      mean = v;
+      duration = 0;
+      still = false;
+    } else {
+      duration += dt;
+      const float k = std::min(dt / duration, 1.0f);
+      mean = {mean.x + d.x * k, mean.y + d.y * k, mean.z + d.z * k};
+      if (duration >= 1.0f) {
+        bias = mean;
+        still = true;
+      }
+    }
+    if (still) return {};
+    return {v.x - bias.x, v.y - bias.y, v.z - bias.z};
+  }
+};
+
+// Every sensor report, kept by a small thread: the system keeps only the last 16 (80 ms), and what a longer
+// frame missed was a turn the game never heard of. That error stayed until the next re-centre.
+constexpr size_t kReports = 256;
+struct SensorRing {
+  HidSixAxisSensorHandle handle{};
+  bool on = false;
+  u64 last = 0, total = 0;  // newest report's number; reports ever kept
+  std::array<HidSixAxisSensorState, kReports> ring{};
+};
+SensorRing g_rings[kChannels][2];  // remote, Nunchuk
+Mutex g_ringLock;
+
+void PumpRing(SensorRing& r) {
+  if (!r.on) return;
+  HidSixAxisSensorState states[16]{};
+  const size_t got = hidGetSixAxisSensorStates(r.handle, states, 16);
+  size_t fresh = 0;
+  while (fresh < got && states[fresh].sampling_number > r.last) ++fresh;
+  for (size_t i = fresh; i-- > 0;) r.ring[r.total++ % kReports] = states[i];
+  if (got) r.last = states[0].sampling_number;
+}
+
+void SensorMain(void*) {
+  for (;;) {
+    svcSleepThread(20'000'000);
+    mutexLock(&g_ringLock);
+    for (auto& channel : g_rings)
+      for (SensorRing& r : channel) PumpRing(r);
+    mutexUnlock(&g_ringLock);
+  }
+}
+
+void WatchSensors(uint32_t chan, bool remoteOn, HidSixAxisSensorHandle remote, bool nunchukOn, HidSixAxisSensorHandle nunchuk) {
+  static Thread thread;
+  static bool started = false;
+  mutexLock(&g_ringLock);
+  g_rings[chan][0] = {};
+  g_rings[chan][1] = {};
+  g_rings[chan][0].handle = remote;
+  g_rings[chan][0].on = remoteOn;
+  g_rings[chan][1].handle = nunchuk;
+  g_rings[chan][1].on = nunchukOn;
+  mutexUnlock(&g_ringLock);
+  if (started) return;
+  started = true;
+  if (R_SUCCEEDED(threadCreate(&thread, SensorMain, nullptr, nullptr, 0x8000, 0x2B, -2))) threadStart(&thread);
+}
+
+// The reports since the last call, newest first.
+size_t TakeReports(uint32_t chan, int which, u64& seen, std::vector<HidSixAxisSensorState>& out) {
+  out.clear();
+  mutexLock(&g_ringLock);
+  SensorRing& r = g_rings[chan][which];
+  PumpRing(r);
+  if (seen > r.total) seen = 0;
+  const u64 n = std::min<u64>(r.total - seen, kReports);
+  for (u64 i = 0; i < n; ++i) out.push_back(r.ring[(r.total - 1 - i) % kReports]);
+  seen = r.total;
+  mutexUnlock(&g_ringLock);
+  return out.size();
+}
+
 struct Channel {
   PadState pad{};
   bool padReady = false;
@@ -191,7 +281,12 @@ struct Channel {
   u64 aimHoldStart = 0;  // D-pad down held on a left remote
   bool aimHoldUsed = false;
   u64 lastSampling = 0;
-  float posX = 0, posY = 0, biasYaw = 0, biasPitch = 0;
+  float posX = 0, posY = 0;
+  Vec up{0, 0, 1};  // which way is up, in the Joy-Con's frame
+  bool upReady = false;
+  StillBias still;
+  u64 seenNunchuk = 0;
+  std::vector<HidSixAxisSensorState> reports, nunchukReports;
   std::array<Sample, kMaxSamples> samples{};
   uint32_t count = 0;
   u64 lastStep = 0;
@@ -276,6 +371,10 @@ void AttachSensors(Channel& c, uint32_t chan, u32 style, u32 sides) {
   }
   const Result startRemote = c.hasRemote ? hidStartSixAxisSensor(c.remote) : 0;
   const Result startNunchuk = c.hasNunchuk ? hidStartSixAxisSensor(c.nunchuk) : 0;
+  WatchSensors(chan, c.hasRemote, c.remote, c.hasNunchuk, c.nunchuk);
+  c.seenNunchuk = 0;
+  c.still = {};
+  c.upReady = false;
   std::fprintf(stderr, "[wiimote] chan %u style 0x%x sides 0x%x grip %d remote=%d left=%d nunchuk=%d start=0x%x/0x%x\n", chan,
                style, sides, static_cast<int>(g_grip.load()), c.hasRemote, c.remoteIsLeft, c.hasNunchuk, startRemote,
                startNunchuk);
@@ -656,17 +755,41 @@ uint32_t MapButtons(const Channel& c, u64 held) {
   return out;
 }
 
-void AimPointer(Channel& c, const HidVector& rate, float dt) {
-  const float pitchUp = rate.x, yawLeft = rate.z;
-  // Learn the rest bias slowly and only while the Joy-Con is almost still.
-  if (std::fabs(yawLeft) < 0.02f && std::fabs(pitchUp) < 0.02f) {
-    c.biasYaw += (yawLeft - c.biasYaw) * 0.01f;
-    c.biasPitch += (pitchUp - c.biasPitch) * 0.01f;
+// The pointer turns with the room, not with the Joy-Con: left is left however the hand is rolled. `up` follows
+// the gyro and is pulled to gravity whenever the hand is calm. With the tip near vertical there is no such left
+// and right, and the Joy-Con's own axes are used.
+void AimPointer(Channel& c, const HidVector& rate, const HidVector& acc, int flip, float dt) {
+  Vec& up = c.up;
+  const float k = dt * 6.2831853f, g = std::sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z);
+  up = {up.x + (up.y * rate.z - up.z * rate.y) * k, up.y + (up.z * rate.x - up.x * rate.z) * k,
+        up.z + (up.x * rate.y - up.y * rate.x) * k};
+  if (g > 0.3f) {
+    const float pull = c.upReady ? std::max(0.0f, 1.0f - std::fabs(g - 1.0f) * 5.0f) * 0.02f : 1.0f;
+    up = {up.x + (-acc.x / g - up.x) * pull, up.y + (-acc.y / g - up.y) * pull, up.z + (-acc.z / g - up.z) * pull};
+    c.upReady = true;
   }
-  c.posX -= (yawLeft - c.biasYaw) * 360.0f * dt / g_settings.pointerYaw;
-  c.posY -= (pitchUp - c.biasPitch) * 360.0f * dt / g_settings.pointerPitch;
-  c.posX = std::clamp(c.posX, -1.2f, 1.2f);
-  c.posY = std::clamp(c.posY, -1.2f, 1.2f);
+  const float length = std::max(Len(up), 0.01f);
+  up = {up.x / length, up.y / length, up.z / length};
+  const float flat = std::sqrt(up.x * up.x + up.z * up.z), room = std::clamp((flat - 0.35f) * 4.0f, 0.0f, 1.0f);
+  const float yawRoom = rate.x * up.x + rate.y * up.y + rate.z * up.z;
+  const float pitchRoom = (rate.x * up.z - rate.z * up.x) / std::max(flat, 0.01f);
+  float yawLeft = rate.z + (yawRoom - rate.z) * room, pitchUp = rate.x + (pitchRoom - rate.x) * room;
+  if (flip & 1) pitchUp = -pitchUp;
+  if (flip & 2) yawLeft = -yawLeft;
+  c.posX -= yawLeft * 360.0f * dt / g_settings.pointerYaw;
+  c.posY -= pitchUp * 360.0f * dt / g_settings.pointerPitch;
+  // A swing leaves the screen and comes back to where it was. Stopping the pointer at the edge, as before,
+  // moved its centre every time. If the hand stays outside, the edge comes to it within a second.
+  c.posX = std::clamp(c.posX, -5.0f, 5.0f);
+  c.posY = std::clamp(c.posY, -5.0f, 5.0f);
+  if (std::fabs(rate.x) + std::fabs(rate.y) + std::fabs(rate.z) < 0.12f) {
+    const auto ease = [dt](float& p) {
+      const float edge = std::clamp(p, -1.05f, 1.05f);
+      p += (edge - p) * std::min(dt * 1.5f, 1.0f);
+    };
+    ease(c.posX);
+    ease(c.posY);
+  }
 }
 
 // One batch per game frame, so every reader of a frame gets the same samples. Timed on the system
@@ -835,34 +958,33 @@ void Step(uint32_t chan) {
   c.stickX = stick.x / 32767.0f;
   c.stickY = stick.y / 32767.0f;
 
-  HidSixAxisSensorState states[kMaxSamples]{}, nunchuk[kMaxSamples]{};
-  const size_t got = c.hasRemote ? hidGetSixAxisSensorStates(c.remote, states, kMaxSamples) : 0;
-  const size_t gotNunchuk = c.hasNunchuk ? hidGetSixAxisSensorStates(c.nunchuk, nunchuk, kMaxSamples) : 0;
+  const size_t got = c.hasRemote ? TakeReports(chan, 0, c.lastSampling, c.reports) : 0;
+  size_t gotNunchuk = c.hasNunchuk ? TakeReports(chan, 1, c.seenNunchuk, c.nunchukReports) : 0;
+  const std::vector<HidSixAxisSensorState>&states = c.reports, &nunchuk = c.nunchukReports;
 
   // Sensor reports arrive newest first. Aim oldest to newest, then store them newest first.
-  size_t fresh = 0;
-  while (fresh < got && states[fresh].sampling_number > c.lastSampling) ++fresh;
-  if (got) c.lastSampling = states[0].sampling_number;
+  const size_t fresh = got;
   for (size_t i = fresh; i-- > 0;) {
     const float dt = std::clamp(states[i].delta_time / 1e9f, 0.001f, 0.03f);
     // The left Joy-Con's pointer: raw it had to be held upside down (run65), and with the
     // accelerometer's turn only one axis came right (run64). Upside down = half a turn about its
     // length, so x and z.
-    const HidVector& w = states[i].angular_velocity;
+    const HidVector w = c.still.Correct(states[i].angular_velocity, dt);
     const int aim = c.remoteIsLeft ? g_leftAim.load(std::memory_order_relaxed) : 0;
-    AimPointer(c, HidVector{(aim & 1) ? -w.x : w.x, w.y, (aim & 2) ? -w.z : w.z}, dt);
-    Sample& s = c.samples[i];
+    AimPointer(c, w, states[i].acceleration, aim, dt);
+    Sample older;  // past the 16 the game can take: only the pointer needs it
+    Sample& s = i < kMaxSamples ? c.samples[i] : older;
     s.acc = ToKpad(RightJoyConFrame(states[i].acceleration, c.remoteIsLeft));
     // The Nunchuk (the pair's other Joy-Con) keeps its raw frame: boxing plays right with it, and
     // nothing has measured its tilt yet.
-    s.nunchukAcc = gotNunchuk ? ToKpad(nunchuk[std::min(i, gotNunchuk - 1)].acceleration) : Vec{0, -1, 0};
+    s.nunchukAcc = gotNunchuk ? ToKpad(nunchuk[std::min(i, gotNunchuk - 1)].acceleration) : c.prevNunchuk;
     // Boxing with one Joy-Con: it is the right fist, and the left one while its shoulder is held.
     if (!c.hasNunchuk && (c.hold & kBtnZ) && NunchukShown(c)) std::swap(s.acc, s.nunchukAcc);
     RecordSample(s);
     s.posX = c.posX;
     s.posY = c.posY;
   }
-  c.count = static_cast<uint32_t>(fresh);
+  c.count = static_cast<uint32_t>(std::min<size_t>(fresh, kMaxSamples));
   if (chan < 2 && (c.batch % 120) == 1) {
     // Both players, with the acceleration as the game gets it (kpad) beside the raw Joy-Con one.
     std::fprintf(stderr, "[wiimote] chan %u%s batch %u held 0x%llx hold 0x%x got %zu fresh %zu pos %.2f %.2f kpad %.2f %.2f %.2f rate %.3f %.3f acc %.2f %.2f %.2f\n",
