@@ -35,7 +35,9 @@ GAMES = {
 }
 BUNDLE_ZIP = TOP / "work/dl/KartPadNX-Builder-0.5.0.zip"
 SHIM = B / "nxshim.exe"
-TK = B / "toolkit"
+# NX_TK=toolkit060 builds on KartPadNX 0.6.0 (make_tk060.py) in ws-<game>-060, beside the 0.5.0 trees.
+TK = B / os.environ.get("NX_TK", "toolkit")
+SUFFIX = {"toolkit060": "-060", "toolkit-gfx060": "-g060"}.get(os.environ.get("NX_TK", ""), "")
 JOBS = int(os.environ.get("NX_JOBS", "5"))  # a translated shard can need 2.5 GB
 
 
@@ -112,7 +114,7 @@ def stage(g, run, ws, logs):
     step(run, logs / "post_rekey.log", root / "scripts/post_rekey.py", env=env)
 
     # Keep the build tree, so a re-stage only recompiles what changed.
-    keep = B / f"keep-{g['project']}"
+    keep = B / f"keep-{g['project']}{SUFFIX}"
     build = ws / "build/switch-fullapp"
     if build.exists():
         shutil.rmtree(keep, ignore_errors=True)
@@ -386,6 +388,12 @@ def configure(g, run, ws, logs):
         cmd = aio.cmake_configure_cmd(run, "base", ws / "build/switch-fullapp", ws / "private/self-build/translation")
         # Line tables in the ELF only: a profile recorded on the console can then also drive the compiler (PGO).
         cmd = list(cmd) + ["-DKARTPAD_PROFILE_LINES=ON"]
+        # Hot functions side by side (cache lines, pages, TLB): an order made from the console's own profiles with
+        # work\pc\prof_nm.py's ELF pairing and the toolkit's builder/section-order.py. Layout only.
+        order = TOP / "work/pgo" / (g["project"] + ".order.ld")
+        if order.is_file():
+            cmd.append("-DKARTPAD_SECTION_ORDER=" + order.as_posix())
+            print("hot-function order:", order.name)
         run.run(cmd, progress=lambda line: None, quiet=True)
         aio.LOG = None
     print("CONFIGURE_OK")
@@ -424,7 +432,7 @@ def main():
     if sys.argv[1] == "tools":
         return setup()
     g = GAMES[sys.argv[1]]
-    ws, logs = B / f"ws-{g['project']}", B / "logs" / g["project"]
+    ws, logs = B / f"ws-{g['project']}{SUFFIX}", B / "logs" / (g["project"] + SUFFIX)
     logs.mkdir(parents=True, exist_ok=True)
     run = aio.Runner(make_tools(), ws)
     steps = [("stage", stage), ("translate", translate), ("configure", configure), ("compile", compile_)]
