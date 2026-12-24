@@ -15,9 +15,9 @@ the executable, and stops if it finds one.
 ## Versions
 
 `docs/install/version.json` is the collection's version. The installer copies it next to the launcher, and the launcher
-compares it with the page's own copy at every start (`launcher/src/update.c`): when the page has a newer one, it says to
-build again. Raise it with every change players should rebuild for. Nothing is downloaded on the console: the games are
-made from each player's disc.
+compares it with the page's own copy at every start (`launcher/src/update.c`): when the page has a newer one, it says
+so. If there is a patch for the installed version, the launcher offers to install it; otherwise the games have to be built again.
+Raise the number with every change players should have. How to make the patches: `updates/README.md`.
 
 ## Remaking `docs/install/engine`
 
