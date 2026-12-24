@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """For whoever publishes a version: keep its builds, and make the patches that bring older versions to it.
 
-    make_update.py <wiisports-launcher.nro> [--replace]
+    make_update.py <wiisports-launcher.nro> [--replace] [--rebuild]
+
+release.py runs it, after everything that has to happen before.
 
 Needs numpy (py -m pip install numpy). Run it after both games were built and docs/install/version.json was raised.
 It takes the newest build of each game in out/, keeps it in out/releases/<version>/ and writes docs/install/updates/<version>/:
 one list and up to three patches for each older version kept. Commit that folder, never out/releases: it holds the games.
+With --rebuild it makes no patches, and later versions start from this one: for when the translator changed.
 Stops if a patch would carry anything made from a disc. See updates/README.md.
 """
 import argparse
@@ -70,7 +73,7 @@ def check(name, elf, dols, changed, new):
     for address, size in found:
         if (changed[address // 4:(address + size + 3) // 4] == 2).any():
             raise Stop(f"{name}: the game's own code differs from the older version (at {address:#x}), so a patch would carry "
-                       "game code. The translator or its settings changed: this version has to be built again on the page.")
+                       "game code. The translator or its settings changed: add --rebuild, and players build this version on the page.")
     # Every stretch of the result with two new words in it that are not just zero, against both programs at any alignment and in both byte orders.
     # The disc's programs and ours share a few file names, so text has to match for longer.
     words, compared = patchfile.words_of(new.same), 0
@@ -101,7 +104,8 @@ def one(job):
     before, after = Path(old).read_bytes(), Path(new).read_bytes()
     launcher = name == LAUNCHER
     if launcher and len(patchfile.Nro(before).romfs) != len(patchfile.Nro(after).romfs):
-        raise Stop("The launcher's pictures have another size than before. Its patch keeps the player's own: build again on the page.")
+        raise Stop("The launcher's pictures have another size than before. Its patch keeps the player's own: add "
+                   "--rebuild, and players build this version on the page.")
     patch, changed, result = patchfile.make(before, after, launcher)
     note = "no game code in the launcher"
     if not launcher:
@@ -143,6 +147,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("launcher", type=Path)
     ap.add_argument("--replace", action="store_true")
+    ap.add_argument("--rebuild", action="store_true")
     a = ap.parse_args()
     version = json.loads((TOP / "docs/install/version.json").read_text(encoding="utf8"))["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
@@ -153,9 +158,18 @@ def main():
     home = keep(version, a.launcher, a.replace)
     older = sorted((p.name for p in RELEASES.iterdir() if re.fullmatch(r"\d+\.\d+\.\d+", p.name)), key=version_key)
     older = [v for v in older if version_key(v) < version_key(version)][-OLDER:]
+    first = home / "first.txt"  # no patch leads from an older version to this one or past it
+    if a.rebuild:
+        first.write_text("Made with --rebuild\n")
+    else:
+        first.unlink(missing_ok=True)
+    barriers = [v for v in (*older, version) if (RELEASES / v / first.name).exists()]
+    if barriers:
+        older = [v for v in older if version_key(v) >= version_key(barriers[-1])]
     print(f"Version {version} kept in {home}")
     if not older:
-        print("It is the first one kept: nothing to patch yet. The next version updates from it.")
+        shutil.rmtree(SITE, ignore_errors=True)
+        print("No older version can update to it: players build it on the page. The next version updates from it.")
         return
     work = RELEASES / "new"
     shutil.rmtree(work, ignore_errors=True)
